@@ -1,10 +1,10 @@
 import { loadImage } from './assets.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
-import { initDebug, recordFrame, showDebug } from './debug.ts'
+import { drawGrid, initDebug, isGridVisible, recordFrame, showDebug, toggleGrid } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-import { drawLayer, getMapPixelSize, loadMap } from './tilemap.ts'
+import { drawLayer, getMapPixelSize, getTileId, loadMap, type TileLayer } from './tilemap.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
 // 함수 안에서 한 번 확인하고 null이 아닌 타입으로 돌려주면, 이후 코드는 null 검사가 필요 없다.
@@ -126,6 +126,11 @@ function update(dt: number): void {
     box.colorIndex = (box.colorIndex + 1) % BOX_COLORS.length
   }
 
+  // 디버그 키
+  if (isPressed('F2')) {
+    toggleGrid()
+  }
+
   // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
   endInputFrame()
 }
@@ -163,21 +168,35 @@ function render(): void {
 
   const upperDrawn = drawLayer(ctx, map, map.upper, tileset, view)
 
-  ctx.restore()
-  // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
-
   // box가 서 있는 칸 = 중심점이 들어 있는 칸 (월드 픽셀 → 타일 좌표)
   const boxTileX = Math.floor((box.x + TILE_SIZE / 2) / TILE_SIZE)
   const boxTileY = Math.floor((box.y + TILE_SIZE / 2) / TILE_SIZE)
+
+  // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
+  const world = getMapPixelSize(map)
+  drawGrid(ctx, view, world.width, world.height, boxTileX, boxTileY)
+
+  ctx.restore()
+  // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
 
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
     `map ${map.name} (${map.width}×${map.height})`,
     `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)} → 타일 (${boxTileX}, ${boxTileY})`,
+    `  lower: ${describeTile(map.lower, boxTileX, boxTileY)}`,
+    `  upper: ${describeTile(map.upper, boxTileX, boxTileY)}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
+    `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
   ])
+}
+
+/** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
+function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
+  const id = getTileId(map, layer, tileX, tileY)
+  if (id === 0) return '0 (빈 칸)'
+  return `${id} ${tileset.tiles.get(id)?.name ?? '?'}`
 }
 
 // ---------------------------------------------------------------------------
