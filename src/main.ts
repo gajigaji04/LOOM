@@ -148,7 +148,11 @@ function render(): void {
   ctx.translate(-view.x, -view.y)
 
   // 그리는 순서 = 겹치는 순서. 먼저 그린 것이 아래에 깔린다.
-  const tilesDrawn = drawLayer(ctx, map, map.lower, tileset, view)
+  //   1) lower 레이어 (땅, 벽, 나무 밑동)
+  //   2) 맵 위의 물체와 캐릭터
+  //   3) upper 레이어 (나무 잎, 아치) — 캐릭터를 덮는다
+  // Canvas에는 z-index가 없다. "앞에 보이게" 하려면 "나중에 그리는" 수밖에 없다.
+  const lowerDrawn = drawLayer(ctx, map, map.lower, tileset, view)
 
   // 맵 위의 물체 (월드 타일 (3, 3) 위치)
   ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
@@ -156,6 +160,8 @@ function render(): void {
   // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
   ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
+
+  const upperDrawn = drawLayer(ctx, map, map.upper, tileset, view)
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
@@ -169,7 +175,7 @@ function render(): void {
     `map ${map.name} (${map.width}×${map.height})`,
     `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)} → 타일 (${boxTileX}, ${boxTileY})`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
-    `그린 타일 ${tilesDrawn} / ${map.width * map.height}`,
+    `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
   ])
 }

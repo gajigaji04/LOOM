@@ -4,6 +4,9 @@
     { "id": 1, "name": "풀", "color": "#38b764" },
     { "id": 2, "name": "흙길", "color": "#a0805a" },
     { "id": 3, "name": "벽", "color": "#566c86" },
-    { "id": 4, "name": "물", "color": "#3b5dc9" }
+    { "id": 4, "name": "물", "color": "#3b5dc9" },
+    { "id": 5, "name": "나무 밑동", "color": "#5d3a1a" },
+    { "id": 6, "name": "나무 잎", "color": "#1e5b3a" },
+    { "id": 7, "name": "아치", "color": "#b13e53" }
   ]
 }
