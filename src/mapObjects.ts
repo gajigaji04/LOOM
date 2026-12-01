@@ -24,6 +24,7 @@ import { loadImage } from './assets.ts'
 import { drawCharacterFrame, FRAME_STAND } from './characterSprite.ts'
 import { TILE_SIZE } from './constants.ts'
 import { type Direction, isDirection } from './direction.ts'
+import { type Command, parseCommands } from './events.ts'
 import {
   fail,
   isObject,
@@ -59,11 +60,10 @@ export interface MapObjectDef {
   /** 이 칸을 막는가 (4-2에서 충돌에 사용) */
   readonly solid: boolean
   /**
-   * 조사하면 보여줄 대사. 원소 하나가 한 페이지, 페이지 안의 줄바꿈은 '
-'. 대사가 없으면 null.
-   * Phase 5의 임시 형식이다. Phase 6에서 이벤트 명령("대사 표시")으로 흡수된다.
+   * 조사하면 실행할 명령 목록. 없으면 null (조사하면 돌아보기만 한다).
+   * Phase 5의 message는 text 명령으로 흡수되었다. 6-5에서 조건부 페이지(pages[].commands)로 옮겨 간다.
    */
-  readonly message: readonly string[] | null
+  readonly commands: readonly Command[] | null
 }
 
 /** 오브젝트 런타임 상태. 게임 중에 바뀔 수 있는 값만 직접 가진다. */
@@ -143,32 +143,16 @@ export function parseObjects(
       facing,
       appearance: readAppearance(item, where),
       solid: readBoolean(item, 'solid', where),
-      message: readMessage(item, where),
+      // commands는 선택 필드다. 빠뜨리면 "조사해도 반응이 없다"는 것이 화면에서 바로 보인다.
+      // 모양 검사는 events.ts가 한다 (명령의 문법을 아는 모듈).
+      commands:
+        item['commands'] === undefined
+          ? null
+          : parseCommands(item['commands'], `${where} commands`),
     })
   })
 
   return defs
-}
-
-/**
- * "message": ["페이지1", "페이지2
-둘째 줄"] 을 읽는다. 없으면 null.
- *
- * message는 선택 필드다. 빠뜨리면 "말이 없다"는 것이 화면에서 바로 보이므로 조용한 버그가 아니다.
- * 여기서는 JSON 모양만 본다. 줄 수와 폭이 창에 들어가는지는 창을 아는 dialogue.ts가 폰트 로드 뒤에 확인한다.
- */
-function readMessage(item: JsonObject, where: string): string[] | null {
-  const value = item['message']
-  if (value === undefined) return null
-  if (!Array.isArray(value) || value.length === 0) {
-    fail(where, '"message"는 비어 있지 않은 문자열 배열이어야 합니다 (대사가 없으면 필드를 빼세요)')
-  }
-  return value.map((page: unknown, index) => {
-    if (typeof page !== 'string' || page.trim() === '') {
-      fail(where, `"message"[${index}]는 비어 있지 않은 문자열이어야 합니다`)
-    }
-    return page
-  })
 }
 
 /** JSON의 평면 필드 sprite / color 중 정확히 하나를 판별 유니온으로 바꾼다 */

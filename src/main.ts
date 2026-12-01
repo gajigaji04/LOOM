@@ -26,6 +26,13 @@ import {
   visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
+import { forEachTextCommand } from './events.ts'
+import {
+  describeInterpreter,
+  type Interpreter,
+  startInterpreter,
+  stepInterpreter,
+} from './interpreter.ts'
 import {
   createMapObjects,
   drawMapObjects,
@@ -198,11 +205,12 @@ function tryInteract(): boolean {
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
   target.facing = oppositeDirection(player.facing)
 
-  // 대사가 있으면 대화창을 연다. 대사 데이터(def.message)는 참조만 하고, 진행 상태는 Dialogue에 둔다.
-  // 대화가 열리면 다음 프레임부터 update가 대화 쪽으로 분기한다 (입력 잠금).
-  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 대화가 시작되는 일은 없다.
-  if (target.def.message) {
-    dialogue = openDialogue(target.def.message)
+  // 명령이 있으면 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
+  // 여기서 바로 실행하지 않는 이유: 명령을 실행하는 곳을 update 분기 한 곳으로 모으기 위해서다.
+  // (조사 프레임과 첫 대사 사이에 한 프레임이 생기지만, 16ms라 눈에 보이지 않는다)
+  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 이벤트가 시작되는 일은 없다.
+  if (target.def.commands) {
+    interpreter = startInterpreter(target.def.commands)
   }
 
   lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
@@ -211,6 +219,10 @@ function tryInteract(): boolean {
 
 // 지금 열려 있는 대화. 없으면 null. (런타임 상태. Phase 7에서 GameState로 옮긴다)
 let dialogue: Dialogue | null = null
+
+// 지금 실행 중인 이벤트. 없으면 null. "실행 중"도 플래그가 아니라 객체가 있는지로 표현한다 (dialogue와 같은 규칙).
+// 실행기가 대사를 요청하면 dialogue와 interpreter가 동시에 있다. 이때는 대화가 우선한다 (update 분기 순서).
+let interpreter: Interpreter | null = null
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -234,9 +246,29 @@ function update(dt: number): void {
   //  - 대화를 닫는 Z: 대화 쪽에서 처리되고, 같은 프레임에 조사는 실행되지 않는다.
   //    → 닫자마자 같은 NPC에게 다시 말을 거는 일이 없다. 닫는 프레임에는 이동도 하지 않는다.
   //    (방향키를 계속 누르고 있으면 다음 프레임부터 걷는다)
+  //
+  // 6-2부터 분기가 셋이다: 대화 중 → 대화 / 이벤트 실행 중 → 실행기 / 그 외 → 조사, 이동.
+  // 순서가 곧 우선순위다. 실행기가 대사를 요청해서 대화가 열리면, 대화가 닫힐 때까지 실행기는 불리지 않는다(= 기다림).
+  // 실행기를 위해 "대화 중이면 기다려라" 같은 검사를 따로 둘 필요가 없다. 분기 순서가 그 일을 한다.
   if (dialogue) {
     if (updateDialogue(dialogue, dt, isConfirmPressed()) === 'closed') {
       dialogue = null
+      // 실행기는 이 프레임이 아니라 다음 프레임에 이어간다 (분기는 프레임마다 하나).
+      // 그래서 text → text가 연달아 있으면 대화창이 1프레임 사라졌다 다시 열린다. (브라우저에서 확인할 점)
+    }
+  } else if (interpreter) {
+    // 실행기는 입력을 읽지 않는다. 이 프레임의 확인 키는 아무도 쓰지 않고 버려지므로, 닫은 Z가 다시 쓰일 수 없다.
+    const result = stepInterpreter(interpreter)
+    if (result === 'done') {
+      // 닫기는 결과를 받은 쪽이 한다. 다음 프레임부터 조사·이동이 다시 동작한다.
+      interpreter = null
+    } else {
+      // 실행기가 "대사를 보여 달라"고 요청했다. 대화를 여는 것은 main의 일이다 (실행기는 dialogue를 모른다).
+      switch (result.kind) {
+        case 'text':
+          dialogue = openDialogue(result.pages)
+          break
+      }
     }
   } else {
     // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
@@ -324,6 +356,7 @@ function render(): void {
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
     `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
+    `실행기 ${interpreter ? describeInterpreter(interpreter) : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
@@ -391,9 +424,12 @@ const objects = createMapObjects(map.objects)
 
 // 대사가 창에 들어가는지 확인한다. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 이 시점에 한다.
 // 넘치는 대사가 있으면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다 (맵 JSON 검증과 같은 규칙).
+// 명령 트리를 끝까지 내려가서 모든 text 명령을 검사한다 (6-3부터는 if 안쪽 대사도 포함된다).
 for (const def of map.objects) {
-  if (def.message) {
-    checkPagesFit(def.message, `data/maps/${START_MAP}.json objects "${def.id}" message`)
+  if (def.commands) {
+    forEachTextCommand(def.commands, 'commands', (command, path) => {
+      checkPagesFit(command.pages, `data/maps/${START_MAP}.json objects "${def.id}" ${path} pages`)
+    })
   }
 }
 

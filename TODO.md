@@ -43,7 +43,7 @@
 - [x] 검증: 빌드, Node로 선언 검증 에러와 gameState 동작(모르는 ID 예외, 0 미만 → 0), 브라우저 F3 패널(기본값 표시가 정상)
 
 ### 6-2. 실행기와 대사 흡수 (+180줄, 핵심)
-- [ ] `events.ts` 명령 타입·검증, `interpreter.ts`(스택, 대기), `text` 명령, update 분기 셋, `message` 제거·`field.json` 변환
+- [x] `events.ts` 명령 타입·검증, `interpreter.ts`(스택, 대기), `text` 명령, update 분기 셋, `message` 제거·`field.json` 변환
 
 ### 6-3. 스위치, 변수, 조건 분기 (+100줄)
 - [ ] `setSwitch`, `setVariable`, `if`, 조건 평가, ID 참조 검증
