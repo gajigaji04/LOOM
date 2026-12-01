@@ -46,7 +46,7 @@
 - [x] `events.ts` 명령 타입·검증, `interpreter.ts`(스택, 대기), `text` 명령, update 분기 셋, `message` 제거·`field.json` 변환
 
 ### 6-3. 스위치, 변수, 조건 분기 (+100줄)
-- [ ] `setSwitch`, `setVariable`, `if`, 조건 평가, ID 참조 검증
+- [x] `setSwitch`, `setVariable`, `if`, 조건 평가, ID 참조 검증
 
 ### 6-4. 아이템 (+50줄)
 - [ ] `giveItem`, `takeItem`, `item` 조건

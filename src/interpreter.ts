@@ -18,6 +18,7 @@
  */
 
 import type { Command } from './events.ts'
+import { checkCondition, type GameState, getVariable, setSwitch, setVariable } from './gameState.ts'
 
 /** 실행 중인 명령 목록 하나와 "다음에 실행할" 위치 */
 interface Frame {
@@ -42,11 +43,17 @@ export function startInterpreter(commands: readonly Command[]): Interpreter {
  *  - 요청을 돌려주면: main이 그 일을 처리하고, 끝나면 다음 프레임에 다시 부른다.
  *  - 'done'이면: 실행이 끝났다. main이 실행기를 치운다 (닫기는 결과를 받은 쪽이 한다).
  *
- * 즉시 끝나는 명령(6-3 setSwitch 등)은 한 프레임 안에 연달아 실행한다. 명령마다 한 프레임씩 쓰면
+ * 즉시 끝나는 명령(setSwitch, setVariable, if)은 한 프레임 안에 연달아 실행한다. 명령마다 한 프레임씩 쓰면
  * 스위치 하나 켜는 데도 프레임이 지나가서, 명령 수에 따라 반응이 늦어진다.
  * (명령에 반복문이 없으므로 이 while은 반드시 끝난다)
+ *
+ * 상태(state)는 모듈 전역이 아니라 인자로 받는다. 실행기는 "무엇을 바꾸는가"만 알고 "어디에 저장되어 있는가"는 모른다.
+ * (player가 맵 대신 canEnter를 받는 것과 같은 이유. Phase 7에서 GameState의 위치가 바뀌어도 여기는 그대로다)
  */
-export function stepInterpreter(interpreter: Interpreter): InterpreterRequest | 'done' {
+export function stepInterpreter(
+  interpreter: Interpreter,
+  state: GameState,
+): InterpreterRequest | 'done' {
   const stack = interpreter.stack
   while (stack.length > 0) {
     const frame = stack[stack.length - 1]
@@ -61,8 +68,28 @@ export function stepInterpreter(interpreter: Interpreter): InterpreterRequest | 
     frame.index++
 
     switch (command.type) {
+      // ── 기다리는 명령: 요청을 돌려주고 멈춘다 ──
       case 'text':
         return { kind: 'text', pages: command.pages }
+
+      // ── 즉시 명령: 처리하고 같은 프레임에 다음 명령으로 ──
+      case 'setSwitch':
+        setSwitch(state, command.id, command.value)
+        break
+      case 'setVariable': {
+        const next =
+          command.op === 'set' ? command.value : getVariable(state, command.id) + command.value
+        setVariable(state, command.id, next)
+        break
+      }
+      case 'if': {
+        // 고른 분기를 스택에 쌓는다. 그 목록이 끝나면 꺼내지고, 바깥 목록은 if의 "다음"부터 이어간다.
+        // (위에서 index를 이미 넘겼으므로 if 자신을 다시 실행하지 않는다)
+        // else가 없는데 조건이 거짓이면 아무것도 쌓지 않는다 = if를 건너뛴 것과 같다.
+        const branch = checkCondition(state, command.condition) ? command.then : command.else
+        if (branch) stack.push({ commands: branch, index: 0 })
+        break
+      }
     }
   }
   return 'done'

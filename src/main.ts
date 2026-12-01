@@ -28,7 +28,7 @@ import {
   visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
-import { forEachTextCommand } from './events.ts'
+import { checkCommandRefs, forEachCommand } from './events.ts'
 import {
   describeInterpreter,
   type Interpreter,
@@ -291,7 +291,8 @@ function update(dt: number): void {
     }
   } else if (interpreter) {
     // 실행기는 입력을 읽지 않는다. 이 프레임의 확인 키는 아무도 쓰지 않고 버려지므로, 닫은 Z가 다시 쓰일 수 없다.
-    const result = stepInterpreter(interpreter)
+    // 즉시 명령(setSwitch 등)은 이 호출 안에서 gameState를 바꾸고, 대사를 만나거나 끝나면 돌아온다.
+    const result = stepInterpreter(interpreter, gameState)
     if (result === 'done') {
       // 닫기는 결과를 받은 쪽이 한다. 다음 프레임부터 조사·이동이 다시 동작한다.
       interpreter = null
@@ -455,15 +456,17 @@ const objectSheets = await loadObjectSprites(map.objects)
 // (Phase 7에서 GameState로 옮긴다)
 const objects = createMapObjects(map.objects)
 
-// 대사가 창에 들어가는지 확인한다. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 이 시점에 한다.
-// 넘치는 대사가 있으면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다 (맵 JSON 검증과 같은 규칙).
-// 명령 트리를 끝까지 내려가서 모든 text 명령을 검사한다 (6-3부터는 if 안쪽 대사도 포함된다).
+// 맵의 명령을 "실행하기 전에" 전부 검사한다. 하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
+// 두 검사 모두 명령 트리를 끝까지(if의 then/else 안쪽까지) 내려간다. 실행되지 않을 분기의 오류도 여기서 잡힌다.
+//  1) ID 참조: 스위치·변수 ID가 선언(database)에 있는가. 맵과 선언이 모두 로드된 뒤에만 할 수 있다.
+//  2) 대사 폭: 창에 들어가는가. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 뒤에만 할 수 있다.
 for (const def of map.objects) {
-  if (def.commands) {
-    forEachTextCommand(def.commands, 'commands', (command, path) => {
-      checkPagesFit(command.pages, `data/maps/${START_MAP}.json objects "${def.id}" ${path} pages`)
-    })
-  }
+  if (!def.commands) continue
+  const source = `data/maps/${START_MAP}.json objects "${def.id}"`
+  checkCommandRefs(def.commands, database, source)
+  forEachCommand(def.commands, 'commands', (command, path) => {
+    if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
+  })
 }
 
 initDebug()

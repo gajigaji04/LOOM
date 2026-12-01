@@ -13,6 +13,7 @@
 
 // 타입만 가져온다. gameState는 database의 "모양"만 알면 되고, 로딩 코드에는 의존하지 않는다.
 import type { Database } from './database.ts'
+import type { CompareOp, Condition } from './events.ts'
 
 export interface GameState {
   readonly switches: Map<string, boolean>
@@ -93,6 +94,43 @@ function readKnown<T>(values: Map<string, T>, id: string, kind: string): T {
     throw new Error(`알 수 없는 ${kind} ID: "${id}"`)
   }
   return value
+}
+
+// ---------------------------------------------------------------------------
+// 조건 평가
+// ---------------------------------------------------------------------------
+
+/**
+ * 조건이 지금 상태에서 참인가.
+ *
+ * 왜 실행기가 아니라 여기인가: 조건은 "상태에 던지는 질문"이고, 묻는 쪽이 둘이다.
+ * if 명령(interpreter)과 오브젝트 페이지 활성 계산(6-5). 둘 다 이미 gameState에 의존하므로 새 의존이 생기지 않는다.
+ * gameState는 Condition의 "타입"만 알고, 명령의 파싱이나 실행은 모른다.
+ */
+export function checkCondition(state: GameState, condition: Condition): boolean {
+  switch (condition.type) {
+    case 'switch':
+      return getSwitch(state, condition.id) === condition.value
+    case 'variable':
+      return compare(getVariable(state, condition.id), condition.op, condition.value)
+  }
+}
+
+function compare(left: number, op: CompareOp, right: number): boolean {
+  switch (op) {
+    case '==':
+      return left === right
+    case '!=':
+      return left !== right
+    case '>':
+      return left > right
+    case '>=':
+      return left >= right
+    case '<':
+      return left < right
+    case '<=':
+      return left <= right
+  }
 }
 
 // ---------------------------------------------------------------------------
