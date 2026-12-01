@@ -10,7 +10,8 @@
 - [x] Phase 6. 이벤트 실행기, 스위치, 변수, 조건 분기, 아이템, 조건부 페이지 (+ 대사 비트음)
 - [x] Phase 7. 맵 이동, 게임 상태 정리, 최소 메뉴
 - [x] Phase 8. 세이브 / 로드, 타이틀 화면 (브랜치 `feat/save-load`, PR 전)
-- [ ] Phase 9. 작은 게임 1편 제작
+- [ ] Phase 9 준비. 엔진/게임 분리 (이 폴더 = 엔진, 게임은 다른 폴더에서 엔진을 받아 만든다)
+- [ ] Phase 9. 작은 게임 1편 제작 (게임 폴더에서)
 - [ ] Phase 10. 에디터
 
 ---
@@ -18,12 +19,46 @@
 ## 다음 할 일
 
 1. **Phase 8 PR** `feat/save-load` → `dev`
-2. **Phase 9 설계** (짧은 게임 1편, JSON 직접 작성). 정할 것:
+2. **엔진/게임 분리** (Phase 9 준비, 이 폴더에서 새 브랜치). 아래 "분리 설계" 참고.
+3. **게임 폴더 만들기** (새 폴더·새 레포): `index.html`, `main.ts`(`startEngine` 호출), `public/data`, `public/assets`, 게임 전용 CLAUDE.md·TODO.md
+4. **Phase 9 설계** (짧은 게임 1편, JSON 직접 작성, 게임 폴더에서). 엔진 기능이 더 필요하면 이 폴더에서 엔진 단계로 진행한다. 정할 것:
    - 게임 이름과 한 줄 줄거리, 분량(맵 수, 플레이 시간), 엔딩(엔딩 화면이 필요한가 → 타이틀로 돌아가기)
    - 퍼즐·이벤트 목록과 지금 엔진으로 되는 것 / 안 되는 것 (대사 선택지, 오브젝트 이동, 기다리기 명령 등이 필요한가)
    - 타일셋·스프라이트를 더 만들지 (지금은 색 타일 + 캐릭터 시트 2개)
    - 맵을 손으로 쓰는 부담 (Phase 10 에디터 전까지 도구가 필요한가)
    - 전환 뒤 방향키 문제(아래 메모)를 이때 정할지
+
+### 분리 설계 (Phase 9 준비)
+
+**확정:** 이 폴더(LOOM)는 엔진 개발용으로 남는다. 게임은 다른 폴더에서 엔진을 받아 만든다.
+
+**지금 엔진에 섞여 있는 게임 쪽 정보**
+| 섞인 곳 | 분리 후 |
+|---|---|
+| `public/data/*`, `public/assets/player.png`·`npc.png` | 게임 폴더로 (엔진에는 데모용으로 남김, 아래 3) |
+| 데이터 경로 `BASE_URL + 'data/...'`, `'assets/...'` | 그대로. 게임 폴더의 Vite가 자기 `public/`을 같은 경로로 서빙 (경로 규약) |
+| 폰트 `public/assets/fonts/Galmuri11.woff2` | 엔진에 남김. public 경로 대신 Vite 에셋 import(`new URL(..., import.meta.url)`)로 (게임이 복사하지 않게) |
+| 제목 `'LOOM'` (`title.ts`) | `system.json` `"title"` |
+| 플레이어 시트 `'assets/player.png'` (`main.ts`) | `system.json` `"player": { "sprite" }` |
+| 저장 키 `loom.save.1`, `loom.settings` | **게임별로 필수.** 같은 `localhost:5173`이면 localStorage가 같아 세이브가 섞인다. `system.json` `"gameId"` → `<gameId>.save.1` |
+| `index.html`, `main.ts` 시작 순서 | 엔진은 `startEngine()` 함수, 게임 폴더의 `index.html`·짧은 `main.ts`가 부른다 |
+
+**정할 것 (추천안, 아직 미확정)**
+1. 받는 방식: **A. npm 의존성**(개발 중 `"file:../LOOM"` 링크 → 엔진 수정이 바로 반영, 나중에 git 주소+태그) / B. git submodule / C. 복사(fork). 추천 A.
+2. 분리 시점: **A. Phase 8 PR 머지 후 별도 브랜치** / B. 이번 PR에 포함. 추천 A.
+3. 지금 데이터(들판·정원): **A. 엔진 레포에 데모 게임으로 남김**(엔진 검증·기존 e2e용) / B. 전부 게임 폴더로. 추천 A.
+4. 엔진 API: **A. 최소** `startEngine({ canvas, debugElement })` + 경로 규약 + `system.json`(`gameId`, `title`, `player.sprite`) / B. 설정 객체로 경로·키 전부. 추천 A.
+5. 배포 형태: **A. `.ts` 그대로**(게임 쪽 Vite가 변환) / B. 라이브러리 빌드(`.js` + `.d.ts`). 추천 A. 확인할 것: 링크된 폴더가 프로젝트 밖이라 Vite `server.fs.allow`, 게임 쪽 tsconfig(`allowImportingTsExtensions` 등).
+- 그 밖에 정할 것: 게임 폴더 위치·이름(예: `C:\HP_laptop\` 아래 LOOM 옆), 게임 레포 따로 둘지, 엔진 패키지 이름(지금 `package.json` name은 `loom`, 예: `loom-engine`).
+
+**작업 목록 (추천안 기준)**
+- [ ] `main.ts` → `engine.ts`(`startEngine`) + 데모용 `main.ts`
+- [ ] `system.json` `gameId`·`title`·`player.sprite` 추가와 검증, 저장 키에 `gameId`
+- [ ] 폰트를 엔진 에셋으로 (`new URL`)
+- [ ] `package.json` `name`·`exports`
+- [ ] 검증: 데모가 그대로 동작(기존 Node·e2e), 빈 게임 폴더에서 `file:` 링크로 엔진이 뜨는지, 두 게임의 세이브가 섞이지 않는지
+
+**견적:** 엔진 변경 약 +150~250줄, 게임 폴더 뼈대 약 50줄. 위험: 링크된 `.ts` 패키지의 Vite·tsc 설정, 폰트 경로 전환.
 
 ---
 
