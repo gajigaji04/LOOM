@@ -1,4 +1,4 @@
-import { loadImage } from './assets.ts'
+import { loadFont, loadImage } from './assets.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import {
@@ -12,6 +12,8 @@ import {
 } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
+// [임시 — 5-1] 폰트 시험 패널. 결정 후 이 import와 아래 [임시] 표시가 붙은 줄을 지운다.
+import { describeFontTest, drawFontTest, initFontTest, toggleFontTest } from './fontTest.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
   createMapObjects,
@@ -218,6 +220,9 @@ function update(dt: number): void {
   if (isPressed('F2')) {
     toggleGrid()
   }
+  if (isPressed('F3')) {
+    toggleFontTest() // [임시 — 5-1]
+  }
 
   // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
   endInputFrame()
@@ -264,6 +269,8 @@ function render(): void {
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
 
+  drawFontTest(ctx) // [임시 — 5-1]
+
   const facing = getFacingTile()
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
@@ -279,6 +286,7 @@ function render(): void {
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
     `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
+    ...describeFontTest(), // [임시 — 5-1]
   ])
 }
 
@@ -314,9 +322,11 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
+// 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
 const [playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/player.png'),
   loadMap('field'),
+  loadFont('Galmuri11', 'assets/fonts/Galmuri11.woff2'),
 ])
 
 // 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
@@ -325,6 +335,8 @@ const objectSheets = await loadObjectSprites(map.objects)
 // 맵의 오브젝트 정의로 런타임 상태를 만든다. 충돌, 조사, 그리기는 모두 이쪽을 본다.
 // (Phase 7에서 GameState로 옮긴다)
 const objects = createMapObjects(map.objects)
+
+initFontTest() // [임시 — 5-1] 폰트 로드가 끝난 뒤여야 측정이 의미가 있다
 
 initDebug()
 initInput()
