@@ -18,6 +18,30 @@ function toUrl(path: string): string {
 }
 
 /**
+ * JSON 파일 하나를 로드한다.
+ *
+ * 반환 타입이 unknown인 이유: fetch한 JSON이 실제로 어떤 모양인지 TypeScript는 알 수 없다.
+ * `as TileMap`처럼 단언하면 타입 검사는 통과하지만, 파일이 틀렸을 때 엉뚱한 곳에서 터진다.
+ * 그래서 unknown으로 받고, 사용하는 쪽에서 모양을 검사한 뒤 타입을 붙인다. (tilemap.ts의 parse 함수들)
+ */
+export async function loadJson(path: string): Promise<unknown> {
+  const url = toUrl(path)
+
+  // fetch는 404여도 예외를 던지지 않는다. 네트워크 자체가 실패할 때만 던진다.
+  // 그래서 응답 상태(ok)를 직접 확인해야 한다.
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`JSON 로드 실패 (${response.status}): ${url}`)
+  }
+
+  try {
+    return await response.json()
+  } catch {
+    throw new Error(`JSON 형식 오류: ${url}`)
+  }
+}
+
+/**
  * 이미지 하나를 로드한다.
  * @param path public/ 기준 경로. 예: 'assets/test.png'
  */

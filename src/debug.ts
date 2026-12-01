@@ -1,11 +1,14 @@
 /**
  * 디버그 표시.
  *
- * 게임 화면(canvas)이 아니라 HTML 요소에 글자를 쓴다.
- * - 320×240 캔버스에 작은 글씨를 그리면 확대되면서 뭉개진다.
- * - 디버그 정보는 게임의 일부가 아니라 개발 도구다. 게임 렌더링 코드와 섞지 않는다.
- * (Canvas 텍스트 렌더링은 Phase 5 대화창에서 제대로 다룬다)
+ * 1) 글자 정보(FPS, 좌표 등)는 게임 화면(canvas)이 아니라 HTML 요소에 쓴다.
+ *    - 320×240 캔버스에 작은 글씨를 그리면 확대되면서 뭉개진다.
+ *    - 디버그 정보는 게임의 일부가 아니라 개발 도구다. 게임 렌더링 코드와 섞지 않는다.
+ *    (Canvas 텍스트 렌더링은 Phase 5 대화창에서 제대로 다룬다)
+ * 2) 격자처럼 "월드 위치"와 겹쳐 봐야 의미가 있는 것은 캔버스에 그린다. F2로 켜고 끈다.
  */
+
+import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 
 /** FPS를 다시 계산하는 간격(초). 매 프레임 갱신하면 숫자가 떨려서 읽을 수 없다. */
 const FPS_SAMPLE_SECONDS = 0.5
@@ -51,4 +54,63 @@ export function showDebug(lines: string[]): void {
   if (element.textContent !== text) {
     element.textContent = text
   }
+}
+
+// ---------------------------------------------------------------------------
+// 격자 표시 (F2)
+// ---------------------------------------------------------------------------
+
+let gridVisible = false
+
+export function toggleGrid(): void {
+  gridVisible = !gridVisible
+}
+
+export function isGridVisible(): boolean {
+  return gridVisible
+}
+
+/**
+ * 타일 경계선과 대상 칸 표시를 그린다. 월드 좌표계(translate된 상태)에서 호출한다.
+ *
+ * 선을 strokeRect/lineTo가 아니라 폭 1px짜리 fillRect로 그리는 이유:
+ * Canvas의 선(stroke)은 좌표를 "중심"으로 양쪽에 반씩 그린다.
+ * x = 16에 1px 선을 그으면 15.5 ~ 16.5에 걸쳐서 두 픽셀이 반투명하게 칠해진다 (흐린 2px 선).
+ * fillRect(16, y, 1, h)는 16 ~ 17을 정확히 채우므로 선명한 1px 선이 된다.
+ */
+export function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  view: { x: number; y: number },
+  mapPixelWidth: number,
+  mapPixelHeight: number,
+  highlightTileX: number,
+  highlightTileY: number,
+): void {
+  if (!gridVisible) return
+
+  // 화면에 보이는 범위만, 맵 범위 안에서만 그린다
+  const left = Math.max(0, view.x)
+  const top = Math.max(0, view.y)
+  const right = Math.min(mapPixelWidth, view.x + SCREEN_WIDTH)
+  const bottom = Math.min(mapPixelHeight, view.y + SCREEN_HEIGHT)
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)'
+
+  // 세로선: 화면 왼쪽 경계 이후의 첫 타일 경계부터
+  for (let x = Math.ceil(left / TILE_SIZE) * TILE_SIZE; x <= right; x += TILE_SIZE) {
+    ctx.fillRect(x, top, 1, bottom - top)
+  }
+  // 가로선
+  for (let y = Math.ceil(top / TILE_SIZE) * TILE_SIZE; y <= bottom; y += TILE_SIZE) {
+    ctx.fillRect(left, y, right - left, 1)
+  }
+
+  // 대상 칸 테두리 (네 변을 각각 1px fillRect로)
+  const hx = highlightTileX * TILE_SIZE
+  const hy = highlightTileY * TILE_SIZE
+  ctx.fillStyle = '#ffcd75'
+  ctx.fillRect(hx, hy, TILE_SIZE, 1)
+  ctx.fillRect(hx, hy + TILE_SIZE - 1, TILE_SIZE, 1)
+  ctx.fillRect(hx, hy, 1, TILE_SIZE)
+  ctx.fillRect(hx + TILE_SIZE - 1, hy, 1, TILE_SIZE)
 }
