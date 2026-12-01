@@ -69,6 +69,12 @@ export function measureLine(text: string): number {
 /**
  * 한 줄을 화면 (x, y)에 그린다. y는 줄의 위쪽 경계다.
  * x, y는 정수여야 한다 (소수면 복사할 때 다시 번진다).
+ *
+ * @param visibleChars 앞에서부터 몇 글자만 보여줄지 (타자기 효과). 생략하면 전부.
+ *
+ * 앞부분만 그릴 때 "잘린 문자열"의 이미지를 새로 만들지 않는다.
+ * 그러면 글자가 하나 늘 때마다 캐시에 이미지가 하나씩 쌓인다 (한 페이지 70자면 70장).
+ * 대신 전체 줄 이미지 하나에서 "앞부분 문자열의 폭"만큼만 잘라서 그린다 (drawImage 9인자 형태).
  */
 export function drawLine(
   ctx: CanvasRenderingContext2D,
@@ -76,15 +82,22 @@ export function drawLine(
   x: number,
   y: number,
   color: string,
+  visibleChars: number = text.length,
 ): void {
-  if (text === '') return
+  if (text === '' || visibleChars <= 0) return
   const key = `${color}\n${text}`
   let image = lineCache.get(key)
   if (!image) {
     image = renderLine(text, color)
     lineCache.set(key, image)
   }
-  ctx.drawImage(image, x, y)
+
+  if (visibleChars >= text.length) {
+    ctx.drawImage(image, x, y)
+    return
+  }
+  const width = measureLine(text.slice(0, visibleChars))
+  ctx.drawImage(image, 0, 0, width, image.height, x, y, width, image.height)
 }
 
 function renderLine(text: string, color: string): HTMLCanvasElement {

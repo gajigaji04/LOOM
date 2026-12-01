@@ -17,7 +17,9 @@ import {
   type Dialogue,
   drawDialogue,
   openDialogue,
+  pageCharCount,
   updateDialogue,
+  visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
@@ -314,7 +316,7 @@ function render(): void {
     `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
-    `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지` : '없음'}`,
+    `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,

@@ -41,6 +41,11 @@ const BOX_Y = SCREEN_HEIGHT - MARGIN - BOX_HEIGHT
 /** 글자가 들어갈 수 있는 폭 (288px = 한글 24자) */
 export const TEXT_WIDTH = BOX_WIDTH - PADDING * 2
 
+/** 타자기 효과: 초당 나타나는 글자 수 */
+const CHARS_PER_SECOND = 30
+/** 넘김 표시(▼)가 켜졌다 꺼지는 반주기(초) */
+const BLINK_SECONDS = 0.4
+
 const COLOR_BOX = '#1a1c2c'
 const COLOR_BORDER = '#94b0c2'
 const COLOR_TEXT = '#f4f4f4'
@@ -79,7 +84,14 @@ export function updateDialogue(
 
   if (!confirmPressed) return 'open'
 
-  // 5-4에서 여기에 "글자가 아직 다 나오지 않았으면 → 전부 보여주기만 하고 넘기지 않음"이 들어간다.
+  // 글자가 아직 나오는 중이면 → 이 페이지를 전부 보여주기만 하고 넘기지 않는다.
+  // (읽는 속도가 빠른 사람이 기다리지 않게. 대신 한 번 더 눌러야 넘어간다)
+  // 별도의 "건너뜀" 플래그를 두지 않고 시간을 "다 나온 시점"으로 옮긴다.
+  // 그래서 보이는 글자 수는 언제나 elapsed 하나에서 계산된다.
+  if (!isPageComplete(dialogue)) {
+    dialogue.elapsed = completeTime(dialogue)
+    return 'open'
+  }
 
   if (dialogue.pageIndex < dialogue.pages.length - 1) {
     dialogue.pageIndex++
@@ -87,6 +99,44 @@ export function updateDialogue(
     return 'open'
   }
   return 'closed'
+}
+
+// ---------------------------------------------------------------------------
+// 타자기 효과
+//
+// 보이는 글자 수를 별도 타이머로 세지 않고 elapsed(페이지를 연 뒤 흐른 시간)에서 계산한다.
+// 걷기 애니메이션 프레임을 이동 진행도에서 계산한 것과 같은 방식이다.
+// 상태가 elapsed 하나라서 "글자 수와 시간이 어긋나는" 일이 없고, 건너뛰기도 시간을 옮기는 것으로 끝난다.
+//
+// 글자 수는 줄바꿈을 빼고 센다. 줄바꿈은 화면에 나타나는 글자가 아니므로 시간을 쓰지 않는다.
+// 문자열 길이는 UTF-16 단위다. 한글 완성형은 한 글자가 한 단위라 문제없다 (이모지는 쓰지 않는다).
+// ---------------------------------------------------------------------------
+
+function currentPage(dialogue: Dialogue): string {
+  return dialogue.pages[dialogue.pageIndex]
+}
+
+/** 지금 페이지의 전체 글자 수 (줄바꿈 제외) */
+export function pageCharCount(dialogue: Dialogue): number {
+  return currentPage(dialogue).replaceAll('\n', '').length
+}
+
+/** 지금 보여야 하는 글자 수 */
+export function visibleCharCount(dialogue: Dialogue): number {
+  return Math.min(pageCharCount(dialogue), Math.floor(dialogue.elapsed * CHARS_PER_SECOND))
+}
+
+function isPageComplete(dialogue: Dialogue): boolean {
+  return visibleCharCount(dialogue) >= pageCharCount(dialogue)
+}
+
+/**
+ * 페이지의 글자가 모두 나오는 시점(초).
+ * (글자 수 + 1)로 계산하는 이유: 글자 수 / 속도 × 속도가 부동소수점 오차로 6.9999…가 되면
+ * floor에서 한 글자가 모자라 "건너뛰었는데 마지막 글자가 안 나오는" 일이 생긴다. 한 글자분 여유를 둔다.
+ */
+function completeTime(dialogue: Dialogue): number {
+  return (pageCharCount(dialogue) + 1) / CHARS_PER_SECOND
 }
 
 // ---------------------------------------------------------------------------
@@ -134,8 +184,30 @@ export function drawDialogue(ctx: CanvasRenderingContext2D, dialogue: Dialogue):
   ctx.fillRect(BOX_X, BOX_Y, 1, BOX_HEIGHT)
   ctx.fillRect(BOX_X + BOX_WIDTH - 1, BOX_Y, 1, BOX_HEIGHT)
 
-  const page = dialogue.pages[dialogue.pageIndex]
-  page.split('\n').forEach((line, i) => {
-    drawLine(ctx, line, BOX_X + PADDING, BOX_Y + PADDING + i * LINE_HEIGHT, COLOR_TEXT)
-  })
+  // 보이는 글자 수를 줄마다 나눠 쓴다. 앞 줄을 다 채운 만큼만 다음 줄로 넘어간다.
+  let remaining = visibleCharCount(dialogue)
+  currentPage(dialogue)
+    .split('\n')
+    .forEach((line, i) => {
+      const y = BOX_Y + PADDING + i * LINE_HEIGHT
+      drawLine(ctx, line, BOX_X + PADDING, y, COLOR_TEXT, remaining)
+      remaining = Math.max(0, remaining - line.length)
+    })
+
+  // 넘김 표시(▼): 글자가 다 나온 뒤에만, 깜빡이게.
+  // 깜빡임도 타이머 없이 "다 나온 뒤 흐른 시간"에서 계산한다. 다 나온 순간부터 항상 "켜짐"으로 시작한다.
+  if (isPageComplete(dialogue)) {
+    const sinceComplete = dialogue.elapsed - pageCharCount(dialogue) / CHARS_PER_SECOND
+    if (Math.floor(sinceComplete / BLINK_SECONDS) % 2 === 0) {
+      drawNextMark(ctx, BOX_X + BOX_WIDTH - PADDING - 5, BOX_Y + BOX_HEIGHT - PADDING - 3)
+    }
+  }
+}
+
+/** 5×3 픽셀 아래 화살표. 글자(▼)를 쓰지 않고 fillRect로 찍는다 (폰트 글자는 크기와 위치를 맞추기 어렵다) */
+function drawNextMark(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.fillStyle = COLOR_TEXT
+  ctx.fillRect(x, y, 5, 1)
+  ctx.fillRect(x + 1, y + 1, 3, 1)
+  ctx.fillRect(x + 2, y + 2, 1, 1)
 }
