@@ -113,6 +113,8 @@ export function checkCondition(state: GameState, condition: Condition): boolean 
       return getSwitch(state, condition.id) === condition.value
     case 'variable':
       return compare(getVariable(state, condition.id), condition.op, condition.value)
+    case 'item':
+      return getItemCount(state, condition.id) >= condition.atLeast
   }
 }
 

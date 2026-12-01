@@ -30,7 +30,9 @@
               "else": [
                 { "type": "text", "pages": ["자주 오시네요.\n다리 일꾼에게 길을 열어 달라고\n전해 둘게요."] },
                 { "type": "setSwitch", "id": "door_open", "value": true },
-                { "type": "text", "pages": ["...방금 전해 뒀어요!"] }
+                { "type": "text", "pages": ["...방금 전해 뒀어요!\n이것도 가져가세요."] },
+                { "type": "giveItem", "id": "key", "count": 1 },
+                { "type": "text", "pages": ["녹슨 열쇠를 받았다."] }
               ]
             }
           ]
@@ -40,12 +42,21 @@
     {
       "id": "traveler", "x": 5, "y": 11, "sprite": "npc", "facing": "right", "solid": true,
       "commands": [
-        { "type": "if", "condition": { "type": "switch", "id": "door_open", "value": true },
+        { "type": "if", "condition": { "type": "item", "id": "key", "atLeast": 1 },
           "then": [
-            { "type": "text", "pages": ["길이 열렸다고? 잘됐네.\n그럼 나도 슬슬 출발해 볼까."] }
+            { "type": "text", "pages": ["그 열쇠, 내 거야!\n돌려줘서 고마워."] },
+            { "type": "takeItem", "id": "key", "count": 1 },
+            { "type": "text", "pages": ["녹슨 열쇠를 건넸다."] }
           ],
           "else": [
-            { "type": "text", "pages": ["...", "나도 다리가 고쳐지길 기다리는 중이야."] }
+            { "type": "if", "condition": { "type": "switch", "id": "door_open", "value": true },
+              "then": [
+                { "type": "text", "pages": ["길이 열렸다고? 잘됐네.\n그럼 나도 슬슬 출발해 볼까."] }
+              ],
+              "else": [
+                { "type": "text", "pages": ["...", "나도 다리가 고쳐지길 기다리는 중이야."] }
+              ]
+            }
           ]
         }
       ]

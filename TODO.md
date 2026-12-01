@@ -49,7 +49,7 @@
 - [x] `setSwitch`, `setVariable`, `if`, 조건 평가, ID 참조 검증
 
 ### 6-4. 아이템 (+50줄)
-- [ ] `giveItem`, `takeItem`, `item` 조건
+- [x] `giveItem`, `takeItem`, `item` 조건
 
 ### 6-5. 조건부 페이지와 퍼즐 (+150줄)
 - [ ] 오브젝트 페이지 구조, 활성 페이지 계산(충돌·그리기·조사), Phase 4 검증 규칙 재검토, 상자/열쇠/문 퍼즐 배치

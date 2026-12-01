@@ -18,7 +18,14 @@
  */
 
 import type { Command } from './events.ts'
-import { checkCondition, type GameState, getVariable, setSwitch, setVariable } from './gameState.ts'
+import {
+  changeItemCount,
+  checkCondition,
+  type GameState,
+  getVariable,
+  setSwitch,
+  setVariable,
+} from './gameState.ts'
 
 /** 실행 중인 명령 목록 하나와 "다음에 실행할" 위치 */
 interface Frame {
@@ -43,7 +50,7 @@ export function startInterpreter(commands: readonly Command[]): Interpreter {
  *  - 요청을 돌려주면: main이 그 일을 처리하고, 끝나면 다음 프레임에 다시 부른다.
  *  - 'done'이면: 실행이 끝났다. main이 실행기를 치운다 (닫기는 결과를 받은 쪽이 한다).
  *
- * 즉시 끝나는 명령(setSwitch, setVariable, if)은 한 프레임 안에 연달아 실행한다. 명령마다 한 프레임씩 쓰면
+ * 즉시 끝나는 명령(setSwitch, setVariable, giveItem, takeItem, if)은 한 프레임 안에 연달아 실행한다. 명령마다 한 프레임씩 쓰면
  * 스위치 하나 켜는 데도 프레임이 지나가서, 명령 수에 따라 반응이 늦어진다.
  * (명령에 반복문이 없으므로 이 while은 반드시 끝난다)
  *
@@ -82,6 +89,13 @@ export function stepInterpreter(
         setVariable(state, command.id, next)
         break
       }
+      // 얻기/잃기 모두 "개수 더하기"다. 0 미만 처리는 changeItemCount가 한 곳에서 한다.
+      case 'giveItem':
+        changeItemCount(state, command.id, command.count)
+        break
+      case 'takeItem':
+        changeItemCount(state, command.id, -command.count)
+        break
       case 'if': {
         // 고른 분기를 스택에 쌓는다. 그 목록이 끝나면 꺼내지고, 바깥 목록은 if의 "다음"부터 이어간다.
         // (위에서 index를 이미 넘겼으므로 if 자신을 다시 실행하지 않는다)

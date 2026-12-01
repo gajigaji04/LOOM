@@ -13,7 +13,15 @@
  */
 
 import type { Database } from './database.ts'
-import { fail, isObject, type JsonObject, readBoolean, readInteger, readString } from './validate.ts'
+import {
+  fail,
+  isObject,
+  type JsonObject,
+  readBoolean,
+  readInteger,
+  readPositiveInt,
+  readString,
+} from './validate.ts'
 
 // ---------------------------------------------------------------------------
 // 타입: 조건
@@ -29,6 +37,8 @@ export type CompareOp = (typeof COMPARE_OPS)[number]
 export type Condition =
   | { readonly type: 'switch'; readonly id: string; readonly value: boolean }
   | { readonly type: 'variable'; readonly id: string; readonly op: CompareOp; readonly value: number }
+  /** 아이템을 atLeast개 이상 가졌는가. "가지고 있지 않다"는 atLeast: 1의 else로 쓴다. */
+  | { readonly type: 'item'; readonly id: string; readonly atLeast: number }
 
 // ---------------------------------------------------------------------------
 // 타입: 명령
@@ -58,6 +68,23 @@ export interface SetVariableCommand {
 }
 
 /**
+ * 아이템 얻기 / 잃기. count는 1 이상.
+ * 얻었다는 안내문은 자동으로 나오지 않는다. 언제, 어떤 말로 알릴지는 데이터가 text 명령으로 정한다.
+ * 가진 것보다 많이 잃으면 gameState가 콘솔 에러를 찍고 0으로 맞춘다 (보통은 item 조건으로 먼저 확인한다).
+ */
+export interface GiveItemCommand {
+  readonly type: 'giveItem'
+  readonly id: string
+  readonly count: number
+}
+
+export interface TakeItemCommand {
+  readonly type: 'takeItem'
+  readonly id: string
+  readonly count: number
+}
+
+/**
  * 조건 분기. then/else는 "안쪽 명령 목록"이다. 실행기는 고른 쪽을 스택에 쌓는다.
  * else가 없으면 null (JSON에서 필드를 뺀다).
  */
@@ -69,7 +96,13 @@ export interface IfCommand {
 }
 
 /** 명령 하나 */
-export type Command = TextCommand | SetSwitchCommand | SetVariableCommand | IfCommand
+export type Command =
+  | TextCommand
+  | SetSwitchCommand
+  | SetVariableCommand
+  | GiveItemCommand
+  | TakeItemCommand
+  | IfCommand
 
 // ---------------------------------------------------------------------------
 // JSON 검증: 명령
@@ -110,6 +143,10 @@ function parseCommand(raw: unknown, where: string): Command {
         // 정수만. 소수를 허용하면 0.1 + 0.2 === 0.3이 거짓인 것처럼 == 비교가 조용히 틀어질 수 있다.
         value: readInteger(raw, 'value', where),
       }
+    case 'giveItem':
+    case 'takeItem':
+      // 0개 얻기는 의미가 없고, 음수 얻기는 "잃기"를 다른 명령으로 쓰는 셈이라 막는다. 방향은 명령 이름이 정한다.
+      return { type, id: readString(raw, 'id', where), count: readPositiveInt(raw, 'count', where) }
     case 'if':
       return {
         type,
@@ -122,7 +159,8 @@ function parseCommand(raw: unknown, where: string): Command {
       // 모르는 type을 건너뛰지 않는다. "txet" 오타가 "아무 일도 안 일어남"이 되면 찾기 어렵다.
       fail(
         where,
-        `알 수 없는 명령 type ${JSON.stringify(type)} (가능: "text", "setSwitch", "setVariable", "if")`,
+        `알 수 없는 명령 type ${JSON.stringify(type)} ` +
+          '(가능: "text", "setSwitch", "setVariable", "giveItem", "takeItem", "if")',
       )
   }
 }
@@ -162,8 +200,14 @@ export function parseCondition(raw: unknown, where: string): Condition {
         op: readOneOf(raw, 'op', COMPARE_OPS, where),
         value: readInteger(raw, 'value', where),
       }
+    case 'item':
+      // atLeast: 0은 항상 참이라 조건으로서 의미가 없다 (적었다면 실수일 가능성이 크다).
+      return { type, id: readString(raw, 'id', where), atLeast: readPositiveInt(raw, 'atLeast', where) }
     default:
-      fail(where, `알 수 없는 조건 type ${JSON.stringify(type)} (가능: "switch", "variable")`)
+      fail(
+        where,
+        `알 수 없는 조건 type ${JSON.stringify(type)} (가능: "switch", "variable", "item")`,
+      )
   }
 }
 
@@ -241,6 +285,10 @@ export function checkCommandRefs(commands: readonly Command[], db: Database, sou
       case 'setVariable':
         checkRef(db.variables, command.id, '변수', where)
         break
+      case 'giveItem':
+      case 'takeItem':
+        checkItemRef(db, command.id, where)
+        break
       case 'if':
         checkConditionRefs(command.condition, db, `${where} condition`)
         break
@@ -257,6 +305,16 @@ export function checkConditionRefs(condition: Condition, db: Database, where: st
     case 'variable':
       checkRef(db.variables, condition.id, '변수', where)
       break
+    case 'item':
+      checkItemRef(db, condition.id, where)
+      break
+  }
+}
+
+/** 아이템은 선언 파일이 다르므로(items.json) 메시지도 그 파일을 가리킨다 */
+function checkItemRef(db: Database, id: string, where: string): void {
+  if (!db.items.has(id)) {
+    fail(where, `아이템 "${id}"가 data/items.json에 선언되지 않았습니다`)
   }
 }
 
