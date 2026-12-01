@@ -1,4 +1,6 @@
 {
   "switches": ["chest_opened", "door_open"],
-  "variables": ["talk_count"]
+  "variables": ["talk_count"],
+  "maps": ["field"],
+  "start": { "map": "field", "x": 9, "y": 7, "facing": "down" }
 }

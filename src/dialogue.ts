@@ -72,7 +72,7 @@ export function openDialogue(pages: readonly string[]): Dialogue {
  * 대화를 dt만큼 진행한다. 대화가 끝났으면 'closed'를 돌려준다.
  *
  * 닫는 일(dialogue = null)은 이 함수가 하지 않고 부르는 쪽(main.ts)에 결과로 알린다.
- * 이 모듈은 "대화가 어디에 저장되어 있는지"를 모르기 때문이다 (지금은 main.ts의 변수, Phase 7에서는 GameState).
+ * 이 모듈은 "대화가 어디에 저장되어 있는지"를 모르기 때문이다 (main.ts의 "잠깐" 상태다. 세이브 대상인 GameState에는 넣지 않는다).
  *
  * @param confirmPressed 확인 키가 "이번 프레임에 방금" 눌렸는가. 입력 모듈은 모르고 결과만 받는다.
  */

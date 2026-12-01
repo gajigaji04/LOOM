@@ -1,8 +1,12 @@
 /**
  * 게임 상태: 게임 중에 바뀌는 값 (런타임 상태).
  *
- * 지금은 스위치·변수·아이템 개수만 있다. Phase 7에서 플레이어, 현재 맵, 오브젝트, 대화를 합치고,
- * Phase 8에서 이 객체 하나를 저장/불러오기 한다. "세이브할 것 = GameState"가 되도록 모으는 중이다.
+ * "세이브할 것 = GameState"다. Phase 8에서 이 객체 하나를 저장/불러오기 한다.
+ * 그래서 "게임 내내 살아야 하는" 상태만 넣는다 (7-1에서 수명으로 나눴다):
+ *   - 여기 (게임 내내):   스위치·변수·아이템, 현재 맵 ID, 플레이어
+ *   - main의 맵 세션:     맵·타일셋 참조, 오브젝트 런타임 (맵에 들어갈 때마다 다시 만든다)
+ *   - main의 잠깐 상태:   대화, 실행기 (실행 중에는 세이브하지 않으므로 저장할 필요가 없다)
+ * 대화·실행기까지 넣으면 저장할 때 "빼는" 코드가 따로 필요해진다.
  *
  * 값은 반드시 아래 함수로만 읽고 바꾼다. 필드(Map)를 직접 만지지 않는 이유:
  *  1) 모르는 ID 검사를 한 곳에서 한다. Map.get("오타")는 조용히 undefined를 돌려준다.
@@ -14,16 +18,25 @@
 // 타입만 가져온다. gameState는 database의 "모양"만 알면 되고, 로딩 코드에는 의존하지 않는다.
 import type { Database } from './database.ts'
 import type { CompareOp, Condition } from './events.ts'
+import { createPlayer, type Player } from './player.ts'
 
 export interface GameState {
   readonly switches: Map<string, boolean>
   readonly variables: Map<string, number>
   /** 아이템 ID → 가진 개수. 0개도 항목으로 남긴다 ("선언되었지만 없음"과 "모르는 ID"를 구별하기 위해) */
   readonly items: Map<string, number>
+  /** 지금 있는 맵의 ID. 바뀌는 곳은 맵 이동(7-2) 한 곳이다. */
+  mapId: string
+  /**
+   * 플레이어. 객체는 게임 내내 같은 것이고(readonly), 위치·방향 값이 바뀐다.
+   * 이동 중 값(progress 등)도 들어 있지만, 세이브(Phase 8)는 멈춰 있을 때만 하므로 위치·방향만 저장하면 된다.
+   */
+  readonly player: Player
 }
 
 /**
- * 선언된 모든 ID를 기본값으로 채운 상태를 만든다. (스위치 false, 변수 0, 아이템 0개)
+ * "새 게임" 상태를 만든다. 선언된 모든 ID를 기본값으로 채우고(스위치 false, 변수 0, 아이템 0개),
+ * 플레이어를 시작 위치(system.json "start")에 둔다.
  *
  * 미리 다 채워 두는 이유: "Map에 키가 있다 = 선언된 ID"가 되어, 모르는 ID 검사가 has() 하나로 끝난다.
  * 처음 쓸 때 만드는 방식이면, 오타 ID도 그 순간 생겨나서 검사할 방법이 없다.
@@ -33,7 +46,15 @@ export function createGameState(db: Database): GameState {
     switches: new Map([...db.switches].map((id) => [id, false])),
     variables: new Map([...db.variables].map((id) => [id, 0])),
     items: new Map([...db.items.keys()].map((id) => [id, 0])),
+    mapId: db.start.map,
+    player: createStartPlayer(db),
   }
+}
+
+function createStartPlayer(db: Database): Player {
+  const player = createPlayer(db.start.x, db.start.y)
+  player.facing = db.start.facing
+  return player
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +165,8 @@ function compare(left: number, op: CompareOp, right: number): boolean {
  * 아이템 이름은 상태가 아니라 선언(db)에 있으므로 함께 받는다.
  */
 export function describeGameState(state: GameState, db: Database): string[] {
-  const lines: string[] = ['스위치']
+  // 플레이어 위치는 기본 디버그 줄에 이미 있으므로 맵 ID만 보탠다
+  const lines: string[] = [`맵 ${state.mapId}`, '스위치']
   for (const [id, value] of state.switches) {
     lines.push(`  ${id} ${value ? 'ON' : 'OFF'}`)
   }

@@ -18,7 +18,6 @@ import { checkCondition, createGameState, describeGameState } from './gameState.
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
-  checkPagesFit,
   type Dialogue,
   drawDialogue,
   openDialogue,
@@ -28,12 +27,7 @@ import {
   visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
-import {
-  checkCommandRefs,
-  checkConditionRefs,
-  type Condition,
-  forEachCommand,
-} from './events.ts'
+import type { Condition } from './events.ts'
 import {
   describeInterpreter,
   type Interpreter,
@@ -45,18 +39,20 @@ import {
   drawMapObjects,
   findObjectAt,
   isBlockedByObject,
-  loadObjectSprites,
+  type MapObject,
 } from './mapObjects.ts'
 import { FONT_FAMILY, FONT_PATH } from './pixelText.ts'
-import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
+import { drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
   getMapPixelSize,
   getTileId,
   isPassable,
-  loadMap,
   type TileLayer,
+  type TileMap,
+  type Tileset,
 } from './tilemap.ts'
+import { checkWorld, getMapData, loadWorld } from './world.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
 // 함수 안에서 한 번 확인하고 null이 아닌 타입으로 돌려주면, 이후 코드는 null 검사가 필요 없다.
@@ -132,7 +128,34 @@ onResize()
 // 게임 상태
 // ---------------------------------------------------------------------------
 
-const player = createPlayer(9, 7)
+// 상태는 "얼마나 오래 사는가"로 나눠 둔다 (7-1).
+//   게임 내내:   gameState (스위치·변수·아이템, 현재 맵 ID, 플레이어) — 세이브 단위. 아래 시작 순서에서 만든다.
+//   정적 데이터: database, world (모든 맵) — 읽기 전용
+//   현재 맵 동안: session — 맵에 들어갈 때마다 새로 만든다
+//   잠깐:        dialogue, interpreter — 실행 중에는 세이브하지 않는다
+
+/**
+ * 지금 있는 맵의 세션. 맵·타일셋은 world의 정적 데이터를 "가리키기만" 하고,
+ * 오브젝트 런타임(위치·방향)은 들어올 때마다 정의로부터 새로 만든다.
+ * 그래서 맵을 나갔다 다시 들어오면 NPC 방향 같은 값은 처음으로 돌아간다. 상자가 열린 것 같은 "진행"은
+ * 스위치에 있으므로(조건부 페이지) 잃지 않는다.
+ */
+interface MapSession {
+  readonly mapId: string
+  readonly map: TileMap
+  readonly tileset: Tileset
+  readonly objects: MapObject[]
+}
+
+function createSession(mapId: string): MapSession {
+  const { map, tileset } = getMapData(world, mapId)
+  return { mapId, map, tileset, objects: createMapObjects(map.objects) }
+}
+
+// 시작 순서에서 처음 만들고, 맵 이동(7-2)에서 바꾼다.
+let session: MapSession
+
+// 카메라는 세션에 넣지 않는다. 매 프레임 플레이어와 맵 크기에서 다시 계산되는 값이라 맵에 따로 남길 것이 없다.
 const camera = createCamera()
 
 /**
@@ -159,6 +182,7 @@ function readDirection(): Direction | null {
  * 문이 열리면(door_open) 활성 페이지가 바뀌어 여기 결과도 바뀐다. 격자 표시도 같은 함수라 함께 바뀐다.
  */
 function getBlockReason(tileX: number, tileY: number): BlockReason | null {
+  const { map, tileset, objects } = session
   if (!isPassable(map, tileset, tileX, tileY)) return 'tile'
   if (isBlockedByObject(objects, tileX, tileY, isConditionMet)) return 'object'
   return null
@@ -183,6 +207,7 @@ function canEnter(tileX: number, tileY: number): boolean {
 
 /** 바라보는 방향의 바로 앞 칸. 조사 대상과 디버그 표시에 쓴다. */
 function getFacingTile(): { x: number; y: number } {
+  const player = gameState.player
   const { dx, dy } = DIRECTION_VECTORS[player.facing]
   return { x: player.tileX + dx, y: player.tileY + dy }
 }
@@ -210,11 +235,12 @@ function isConfirmPressed(): boolean {
  * 대상은 런타임 상태의 위치로 찾고, 반응도 런타임 상태(facing)만 바꾼다. 정의(def)는 건드리지 않는다.
  */
 function tryInteract(): boolean {
+  const player = gameState.player
   if (player.moving || !isConfirmPressed()) return false
 
   const front = getFacingTile()
   // 활성 페이지가 없는 오브젝트는 찾아지지 않는다 (없는 것으로 친다).
-  const target = findObjectAt(objects, front.x, front.y, isConditionMet)
+  const target = findObjectAt(session.objects, front.x, front.y, isConditionMet)
   if (!target) return false
 
   // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
@@ -236,7 +262,7 @@ function tryInteract(): boolean {
   return true
 }
 
-// 지금 열려 있는 대화. 없으면 null. (런타임 상태. Phase 7에서 GameState로 옮긴다)
+// 지금 열려 있는 대화. 없으면 null. ("잠깐" 상태라 GameState에 넣지 않는다. 대화 중에는 세이브하지 않는다)
 let dialogue: Dialogue | null = null
 
 // 지금 실행 중인 이벤트. 없으면 null. "실행 중"도 플래그가 아니라 객체가 있는지로 표현한다 (dialogue와 같은 규칙).
@@ -327,14 +353,14 @@ function update(dt: number): void {
     // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
     const interacted = tryInteract()
     if (!interacted) {
-      updatePlayer(player, dt, readDirection(), canEnter)
+      updatePlayer(gameState.player, dt, readDirection(), canEnter)
     }
   }
 
   // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.
-  const world = getMapPixelSize(map)
-  const pos = getPixelPosition(player)
-  followTarget(camera, pos.x + TILE_SIZE / 2, pos.y + TILE_SIZE / 2, world.width, world.height)
+  const mapSize = getMapPixelSize(session.map)
+  const pos = getPixelPosition(gameState.player)
+  followTarget(camera, pos.x + TILE_SIZE / 2, pos.y + TILE_SIZE / 2, mapSize.width, mapSize.height)
 
   // 디버그 키
   if (isPressed('F2')) {
@@ -351,6 +377,9 @@ function update(dt: number): void {
 // render: 상태를 읽어서 그리기만 한다. 상태를 바꾸지 않는다.
 // Canvas는 이전에 그린 것을 "물체"로 기억하지 않으므로 매 프레임 화면 전체를 처음부터 다시 그린다.
 function render(): void {
+  const player = gameState.player
+  const { map, tileset, objects } = session
+
   // 맵이 없는 영역의 배경
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
@@ -376,7 +405,7 @@ function render(): void {
   // (지나갈 수 있는 오브젝트 위에 플레이어가 서면 플레이어가 위에 보여야 하므로, 오브젝트를 먼저 그린다)
   // 정의(map.objects)가 아니라 런타임 상태(objects)를 그린다. 위치와 방향은 게임 중에 바뀔 수 있다.
   // 겉모습은 활성 페이지에서 읽는다. 상자가 열리면(chest_opened) 다음 프레임부터 열린 모습으로 그려진다.
-  drawMapObjects(ctx, objects, objectSheets, isConditionMet)
+  drawMapObjects(ctx, objects, world.sheets, isConditionMet)
 
   drawPlayer(ctx, player, playerSprite)
 
@@ -384,8 +413,8 @@ function render(): void {
 
   // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
   // 강조 칸은 플레이어의 "논리 위치"다. 이동 중에는 이미 도착할 칸이 강조된다 (칸 예약 확인용).
-  const world = getMapPixelSize(map)
-  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, getBlockReason)
+  const mapSize = getMapPixelSize(map)
+  drawGrid(ctx, view, mapSize.width, mapSize.height, player.tileX, player.tileY, getBlockReason)
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 ──
@@ -399,7 +428,7 @@ function render(): void {
   const facing = getFacingTile()
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
-    `map ${map.name} (${map.width}×${map.height})`,
+    `map ${session.mapId} "${map.name}" (${map.width}×${map.height})`,
     `player 타일 (${player.tileX}, ${player.tileY}) ← (${player.fromTileX}, ${player.fromTileY})`,
     `  ${player.moving ? '이동 중' : '멈춤'} ${player.progress.toFixed(2)}, 방향 ${player.facing}`,
     `  lower: ${describeTile(map.lower, player.tileX, player.tileY)}`,
@@ -432,7 +461,7 @@ function describeBlock(tileX: number, tileY: number): string {
 
 /** 디버그용: 칸에 있는 오브젝트를 "id solid 방향"으로 (런타임 상태 기준) */
 function describeObject(tileX: number, tileY: number): string {
-  const found = findObjectAt(objects, tileX, tileY, isConditionMet)
+  const found = findObjectAt(session.objects, tileX, tileY, isConditionMet)
   if (!found) return '없음'
   const { object, page, pageIndex } = found
   return `${object.def.id} 페이지 ${pageIndex}/${object.def.pages.length} ${page.solid ? 'solid' : '통과'} (${object.tileX}, ${object.tileY}) ${object.facing}`
@@ -440,58 +469,36 @@ function describeObject(tileX: number, tileY: number): string {
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
 function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
-  const id = getTileId(map, layer, tileX, tileY)
+  const id = getTileId(session.map, layer, tileX, tileY)
   if (id === 0) return '0 (빈 칸)'
-  return `${id} ${tileset.tiles.get(id)?.name ?? '?'}`
+  return `${id} ${session.tileset.tiles.get(id)?.name ?? '?'}`
 }
 
 // ---------------------------------------------------------------------------
 // 시작 순서: 에셋 로드 → (완료 후) 입력과 루프 시작
 // ---------------------------------------------------------------------------
 
-// 시작 맵. Phase 7(맵 이동)에서 GameState의 "현재 맵"으로 바뀐다.
-const START_MAP = 'field'
-
-// 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
-// 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
-// 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
-// 선언 데이터(database)도 맵과 독립적이므로 함께 요청한다.
-// (6-3부터 맵의 이벤트가 선언을 참조하는지 검증하게 되면, 맵 검증은 database가 준비된 뒤에 해야 한다)
-const [playerSprite, { map, tileset }, , database] = await Promise.all([
+// 1) 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
+//    하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
+//    폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
+const [playerSprite, , database] = await Promise.all([
   loadImage('assets/player.png'),
-  loadMap(START_MAP),
   loadFont(FONT_FAMILY, FONT_PATH),
   loadDatabase(),
 ])
 
-// 선언된 모든 스위치·변수·아이템을 기본값으로 채운 런타임 상태.
-// 정적 선언(database)과 바뀌는 값(gameState)을 나눠 두어, Phase 8 세이브는 gameState만 저장하면 된다.
+// 2) 어떤 맵이 있는지는 선언(system.json "maps")을 읽어야 알 수 있으므로 database "다음에" 로드한다.
+//    선언된 맵 전부와 그 맵들이 쓰는 스프라이트를 미리 로드한다 (게임 중에는 로딩이 없다).
+const world = await loadWorld(database)
+
+// 3) 실행하기 전에 월드 전체를 검사한다: 모든 맵의 ID 참조와 대사 폭(폰트가 필요), 시작 위치.
+//    하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
+checkWorld(world, database)
+
+// 4) 새 게임 상태(시작 위치의 플레이어 포함)와, 그 상태가 가리키는 맵의 세션.
+//    Phase 8 불러오기는 gameState를 저장된 값으로 만든 뒤 같은 방식으로 세션을 만들면 된다.
 const gameState = createGameState(database)
-
-// 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
-const objectSheets = await loadObjectSprites(map.objects)
-
-// 맵의 오브젝트 정의로 런타임 상태를 만든다. 충돌, 조사, 그리기는 모두 이쪽을 본다.
-// (Phase 7에서 GameState로 옮긴다)
-const objects = createMapObjects(map.objects)
-
-// 맵의 명령을 "실행하기 전에" 전부 검사한다. 하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
-// 두 검사 모두 명령 트리를 끝까지(if의 then/else 안쪽까지) 내려간다. 실행되지 않을 분기의 오류도 여기서 잡힌다.
-//  1) ID 참조: 스위치·변수 ID가 선언(database)에 있는가. 맵과 선언이 모두 로드된 뒤에만 할 수 있다.
-//  2) 대사 폭: 창에 들어가는가. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 뒤에만 할 수 있다.
-// 6-5부터는 모든 페이지를 검사한다. 지금 활성이 아닌 페이지(열린 상자 등)도 언젠가 활성이 되기 때문이다.
-for (const def of map.objects) {
-  def.pages.forEach((page, index) => {
-    const source = `data/maps/${START_MAP}.json objects "${def.id}" pages[${index}]`
-    // 페이지 조건도 선언된 ID만 참조해야 한다 (if의 조건과 같은 검사)
-    if (page.condition) checkConditionRefs(page.condition, database, `${source} condition`)
-    if (!page.commands) return
-    checkCommandRefs(page.commands, database, source)
-    forEachCommand(page.commands, 'commands', (command, path) => {
-      if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
-    })
-  })
-}
+session = createSession(gameState.mapId)
 
 initDebug()
 initInput()

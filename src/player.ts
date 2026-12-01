@@ -53,6 +53,23 @@ export function createPlayer(tileX: number, tileY: number): Player {
   }
 }
 
+/**
+ * 플레이어를 (x, y) 칸에 멈춘 상태로 놓는다. 시작할 때와 맵에 들어갈 때(7-2 맵 이동) 쓴다.
+ *
+ * 새 Player를 만들지 않고 값을 바꾸는 이유: 플레이어는 GameState에 들어 있는 "게임 내내 사는" 상태다.
+ * 맵이 바뀌어도 같은 플레이어이고, stepCount(걷기 발 순서)처럼 이어져야 하는 값도 있다.
+ * 이동 중이던 값(progress, from)은 지운다. 새 맵에서 이전 맵 좌표로 보간하면 엉뚱한 곳에서 미끄러져 온다.
+ */
+export function placePlayer(player: Player, tileX: number, tileY: number, facing: Direction): void {
+  player.tileX = tileX
+  player.tileY = tileY
+  player.fromTileX = tileX
+  player.fromTileY = tileY
+  player.progress = 0
+  player.moving = false
+  player.facing = facing
+}
+
 /** 표시 위치(월드 픽셀). 출발 칸과 도착 칸 사이를 progress만큼 선형 보간한다. */
 export function getPixelPosition(player: Player): { x: number; y: number } {
   const t = player.progress
