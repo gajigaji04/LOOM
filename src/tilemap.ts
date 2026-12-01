@@ -6,7 +6,7 @@
  */
 
 import { loadJson } from './assets.ts'
-import { TILE_SIZE } from './constants.ts'
+import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 
 // ---------------------------------------------------------------------------
 // 타입
@@ -88,17 +88,33 @@ export function getMapPixelSize(map: TileMap): { width: number; height: number }
 // ---------------------------------------------------------------------------
 
 /**
- * 레이어 하나를 그린다. 지금은 맵 전체를 그린다.
- * (화면에 보이는 칸만 그리는 최적화는 카메라를 만드는 단계에서 추가한다)
+ * 레이어 하나를 그린다. 화면에 보이는 칸만 그린다 (컬링, culling).
+ *
+ * view: 화면 왼쪽 위가 가리키는 월드 픽셀 좌표 (= 카메라 위치).
+ * camera.ts의 Camera를 직접 import하지 않고 {x, y} 모양만 받는다. 타일맵은 카메라 모듈을 몰라도 된다.
+ *
+ * 반환값: 실제로 그린 칸 수 (디버그 확인용)
+ *
+ * 화면 밖 칸을 그려도 결과 화면은 같다. Canvas가 알아서 잘라내기 때문이다.
+ * 하지만 그리기 명령 자체는 실행되므로, 100×100 맵이면 매 프레임 10,000번 중 대부분이 낭비다.
  */
 export function drawLayer(
   ctx: CanvasRenderingContext2D,
   map: TileMap,
   layer: TileLayer,
   tileset: Tileset,
-): void {
-  for (let tileY = 0; tileY < map.height; tileY++) {
-    for (let tileX = 0; tileX < map.width; tileX++) {
+  view: { x: number; y: number },
+): number {
+  // 화면에 걸치는 타일 범위. 화면 경계에 반쯤 걸친 칸도 그려야 하므로 시작은 내림, 끝은 올림.
+  // 맵 범위 밖으로 나가지 않게 자른다.
+  const startX = Math.max(0, Math.floor(view.x / TILE_SIZE))
+  const startY = Math.max(0, Math.floor(view.y / TILE_SIZE))
+  const endX = Math.min(map.width, Math.ceil((view.x + SCREEN_WIDTH) / TILE_SIZE))
+  const endY = Math.min(map.height, Math.ceil((view.y + SCREEN_HEIGHT) / TILE_SIZE))
+
+  let drawn = 0
+  for (let tileY = startY; tileY < endY; tileY++) {
+    for (let tileX = startX; tileX < endX; tileX++) {
       const id = getTileId(map, layer, tileX, tileY)
       if (id === 0) continue
 
@@ -109,8 +125,10 @@ export function drawLayer(
       // 타일 좌표 → 월드 픽셀 좌표
       ctx.fillStyle = tile.color
       ctx.fillRect(tileX * TILE_SIZE, tileY * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+      drawn++
     }
   }
+  return drawn
 }
 
 // ---------------------------------------------------------------------------

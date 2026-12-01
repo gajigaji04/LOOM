@@ -1,4 +1,5 @@
 import { loadImage } from './assets.ts'
+import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import { initDebug, recordFrame, showDebug } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
@@ -77,8 +78,8 @@ onResize()
 
 // ---------------------------------------------------------------------------
 // 데모: 방향키로 움직이고 Z키로 색이 바뀌는 사각형 (Phase 3에서 Player로 대체된다)
-// box의 x, y는 이제 "화면 좌표"가 아니라 "월드 좌표"(맵 왼쪽 위 기준 픽셀)다.
-// 카메라가 없는 지금은 두 좌표가 같지만, 다음 단계에서 달라진다.
+// box의 x, y는 "화면 좌표"가 아니라 "월드 좌표"(맵 왼쪽 위 기준 픽셀)다.
+// 화면에 보이는 위치는 render에서 카메라만큼 빼서 정해진다.
 // ---------------------------------------------------------------------------
 
 const BOX_COLORS = ['#f4f4f4', '#ef7d57', '#a7f070', '#73eff7']
@@ -89,6 +90,8 @@ const box = {
   speed: 100, // 초당 픽셀 (px/s)
   colorIndex: 0,
 }
+
+const camera = createCamera()
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -115,6 +118,9 @@ function update(dt: number): void {
   box.x = Math.min(Math.max(box.x, 0), world.width - TILE_SIZE)
   box.y = Math.min(Math.max(box.y, 0), world.height - TILE_SIZE)
 
+  // 카메라는 box가 "움직인 다음에" 따라간다.
+  followTarget(camera, box.x + TILE_SIZE / 2, box.y + TILE_SIZE / 2, world.width, world.height)
+
   // "방금 누름" → 누를 때마다 한 번만
   if (isPressed('KeyZ')) {
     box.colorIndex = (box.colorIndex + 1) % BOX_COLORS.length
@@ -131,8 +137,18 @@ function render(): void {
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
+  // 카메라 위치도 정수로 반올림한다. 소수면 모든 타일 경계가 번진다.
+  const view = { x: Math.round(camera.x), y: Math.round(camera.y) }
+
+  // ── 월드 그리기 시작 ──
+  // translate로 좌표계 원점을 옮긴다. 이후 그리기 명령에는 월드 좌표를 그대로 넣으면
+  // Canvas가 알아서 "월드 좌표 - 카메라 좌표" 위치에 그린다.
+  // save/restore로 감싸서, 월드를 다 그린 뒤에는 원래 좌표계(화면 좌표)로 돌아온다.
+  ctx.save()
+  ctx.translate(-view.x, -view.y)
+
   // 그리는 순서 = 겹치는 순서. 먼저 그린 것이 아래에 깔린다.
-  drawLayer(ctx, map, map.lower, tileset)
+  const tilesDrawn = drawLayer(ctx, map, map.lower, tileset, view)
 
   // 맵 위의 물체 (월드 타일 (3, 3) 위치)
   ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
@@ -140,6 +156,9 @@ function render(): void {
   // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
   ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
+
+  ctx.restore()
+  // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
 
   // box가 서 있는 칸 = 중심점이 들어 있는 칸 (월드 픽셀 → 타일 좌표)
   const boxTileX = Math.floor((box.x + TILE_SIZE / 2) / TILE_SIZE)
@@ -149,6 +168,8 @@ function render(): void {
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
     `map ${map.name} (${map.width}×${map.height})`,
     `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)} → 타일 (${boxTileX}, ${boxTileY})`,
+    `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
+    `그린 타일 ${tilesDrawn} / ${map.width * map.height}`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
   ])
 }
