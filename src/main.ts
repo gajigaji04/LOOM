@@ -1,3 +1,5 @@
+import { startLoop } from './loop.ts'
+
 // 게임 내부 해상도. 모든 게임 로직과 그리기는 이 좌표계만 사용한다.
 const SCREEN_WIDTH = 320
 const SCREEN_HEIGHT = 240
@@ -96,5 +98,39 @@ function onResize(): void {
 window.addEventListener('resize', onResize)
 onResize()
 
-// 아직 게임 루프가 없으므로 한 번만 그린다. (캔버스 내용은 CSS 크기가 바뀌어도 유지된다)
-drawTestPattern(ctx)
+// ---------------------------------------------------------------------------
+// 데모: 좌우로 자동 왕복하는 사각형 (단계 4에서 키보드 조작으로 바뀌고, Phase 3에서 Player로 대체된다)
+// ---------------------------------------------------------------------------
+
+const box = {
+  x: 0, // 위치는 소수로 저장한다. 느린 속도에서도 이동량이 누적되도록.
+  y: 7 * TILE_SIZE,
+  speed: 100, // 초당 픽셀 (px/s)
+  direction: 1, // 1 = 오른쪽, -1 = 왼쪽
+}
+
+// update: 상태만 바꾼다. 그리지 않는다.
+function update(dt: number): void {
+  box.x += box.speed * box.direction * dt
+
+  const maxX = SCREEN_WIDTH - TILE_SIZE
+  if (box.x >= maxX) {
+    box.x = maxX
+    box.direction = -1
+  } else if (box.x <= 0) {
+    box.x = 0
+    box.direction = 1
+  }
+}
+
+// render: 상태를 읽어서 그리기만 한다. 상태를 바꾸지 않는다.
+// Canvas는 이전에 그린 것을 "물체"로 기억하지 않으므로 매 프레임 화면 전체를 처음부터 다시 그린다.
+function render(): void {
+  drawTestPattern(ctx)
+
+  // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
+  ctx.fillStyle = '#f4f4f4'
+  ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
+}
+
+startLoop(update, render)
