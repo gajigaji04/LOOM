@@ -7,6 +7,16 @@
 
 import { loadJson } from './assets.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
+// 의존 방향은 tilemap → mapObjects 한쪽뿐이다. mapObjects는 tilemap을 import하지 않는다.
+import { type MapObjectDef, parseObjects } from './mapObjects.ts'
+import {
+  fail,
+  isObject,
+  type JsonObject,
+  readBoolean,
+  readPositiveInt,
+  readString,
+} from './validate.ts'
 
 // ---------------------------------------------------------------------------
 // 타입
@@ -47,6 +57,11 @@ export interface TileMap {
   lower: TileLayer
   /** 캐릭터보다 나중에(위에) 그리는 레이어: 지붕, 나무 윗부분 */
   upper: TileLayer
+  /**
+   * 오브젝트 "정의" 목록 (읽기 전용). 게임 중의 위치와 방향은 여기가 아니라
+   * createMapObjects로 만든 런타임 상태(MapObject)에 있다.
+   */
+  objects: readonly MapObjectDef[]
 }
 
 // ---------------------------------------------------------------------------
@@ -159,42 +174,8 @@ export function drawLayer(
 }
 
 // ---------------------------------------------------------------------------
-// JSON 검증
-//
-// loadJson은 unknown을 돌려준다. 여기서 모양을 하나씩 확인하고 타입이 붙은 값을 만든다.
-// 잘못된 파일이면 "어느 파일의 어느 필드가 왜 틀렸는지" 메시지와 함께 즉시 실패한다.
-// 맵을 손으로 작성하는 동안(Phase 9까지) 이 메시지가 가장 많이 보게 될 에러다.
+// JSON 검증 (공통 도우미는 validate.ts)
 // ---------------------------------------------------------------------------
-
-type JsonObject = Record<string, unknown>
-
-function isObject(value: unknown): value is JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function fail(source: string, message: string): never {
-  throw new Error(`${source}: ${message}`)
-}
-
-function readString(obj: JsonObject, key: string, source: string): string {
-  const value = obj[key]
-  if (typeof value !== 'string') fail(source, `"${key}"는 문자열이어야 합니다`)
-  return value
-}
-
-function readBoolean(obj: JsonObject, key: string, source: string): boolean {
-  const value = obj[key]
-  if (typeof value !== 'boolean') fail(source, `"${key}"는 true 또는 false여야 합니다`)
-  return value
-}
-
-function readPositiveInt(obj: JsonObject, key: string, source: string): number {
-  const value = obj[key]
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
-    fail(source, `"${key}"는 1 이상의 정수여야 합니다`)
-  }
-  return value
-}
 
 export function parseTileset(raw: unknown, source: string): Tileset {
   if (!isObject(raw)) fail(source, '최상위 값은 객체여야 합니다')
@@ -277,5 +258,6 @@ export function parseMap(raw: unknown, tileset: Tileset, source: string): TileMa
     tilesetName: readString(raw, 'tileset', source),
     lower: readLayer(layers, 'lower', width, height, tileset, source),
     upper: readLayer(layers, 'upper', width, height, tileset, source),
+    objects: parseObjects(raw['objects'], width, height, source),
   }
 }

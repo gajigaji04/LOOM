@@ -12,16 +12,14 @@
  * 이 모듈은 맵을 모른다. "그 칸에 들어갈 수 있는가"는 밖에서 함수(canEnter)로 받는다.
  */
 
+import {
+  drawCharacterFrame,
+  FRAME_STAND,
+  FRAME_STEP_LEFT,
+  FRAME_STEP_RIGHT,
+} from './characterSprite.ts'
 import { TILE_SIZE } from './constants.ts'
-
-export type Direction = 'up' | 'down' | 'left' | 'right'
-
-export const DIRECTION_VECTORS: Record<Direction, { dx: number; dy: number }> = {
-  up: { dx: 0, dy: -1 },
-  down: { dx: 0, dy: 1 },
-  left: { dx: -1, dy: 0 },
-  right: { dx: 1, dy: 0 },
-}
+import { DIRECTION_VECTORS, type Direction } from './direction.ts'
 
 /** 한 칸 이동에 걸리는 시간(초). 0.25초 = 초당 4칸 = 64px/s */
 export const MOVE_SECONDS_PER_TILE = 0.25
@@ -123,22 +121,9 @@ export function updatePlayer(
 }
 
 // ---------------------------------------------------------------------------
-// 그리기: 스프라이트 시트와 걷기 애니메이션
+// 그리기: 걷기 애니메이션
+// (시트 규격과 잘라 그리는 방법은 characterSprite.ts. 여기서는 "어느 프레임인가"만 정한다)
 // ---------------------------------------------------------------------------
-
-/**
- * 스프라이트 시트(public/assets/player.png, 48×64)의 배치.
- *
- *   열(column) 0: 서 있기   1: 왼발   2: 오른발
- *   행(row)    0: 아래     1: 왼쪽   2: 오른쪽   3: 위
- *
- * 프레임마다 파일을 따로 두지 않고 한 장에 모아두는 이유:
- * 요청 한 번으로 모든 프레임을 받고, 그릴 때는 "어느 부분을 잘라서 그릴지"만 바꾸면 된다.
- */
-const SPRITE_ROW: Record<Direction, number> = { down: 0, left: 1, right: 2, up: 3 }
-const FRAME_STAND = 0
-const FRAME_STEP_LEFT = 1
-const FRAME_STEP_RIGHT = 2
 
 /**
  * 지금 보여줄 프레임(열)을 고른다.
@@ -163,21 +148,5 @@ export function drawPlayer(
   spriteSheet: HTMLImageElement,
 ): void {
   const pos = getPixelPosition(player)
-
-  const sourceX = getFrameColumn(player) * TILE_SIZE
-  const sourceY = SPRITE_ROW[player.facing] * TILE_SIZE
-
-  // drawImage의 9개 인자 형태: (이미지, 잘라낼 x, y, 너비, 높이, 그릴 x, y, 너비, 높이)
-  // 시트에서 16×16 한 칸을 잘라서 플레이어 위치에 그린다.
-  ctx.drawImage(
-    spriteSheet,
-    sourceX,
-    sourceY,
-    TILE_SIZE,
-    TILE_SIZE,
-    Math.round(pos.x),
-    Math.round(pos.y),
-    TILE_SIZE,
-    TILE_SIZE,
-  )
+  drawCharacterFrame(ctx, spriteSheet, pos.x, pos.y, player.facing, getFrameColumn(player))
 }

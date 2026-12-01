@@ -1,17 +1,26 @@
 import { loadImage } from './assets.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
-import { drawGrid, initDebug, isGridVisible, recordFrame, showDebug, toggleGrid } from './debug.ts'
+import {
+  type BlockReason,
+  drawGrid,
+  initDebug,
+  isGridVisible,
+  recordFrame,
+  showDebug,
+  toggleGrid,
+} from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
+import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
-  createPlayer,
-  DIRECTION_VECTORS,
-  type Direction,
-  drawPlayer,
-  getPixelPosition,
-  updatePlayer,
-} from './player.ts'
+  createMapObjects,
+  drawMapObjects,
+  findObjectAt,
+  isBlockedByObject,
+  loadObjectSprites,
+} from './mapObjects.ts'
+import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
   getMapPixelSize,
@@ -112,29 +121,93 @@ function readDirection(): Direction | null {
 }
 
 /**
- * 그 칸에 들어갈 수 있는가. 지금은 타일 충돌만 본다.
- * Phase 4에서 NPC, 오브젝트가 생기면 "그 칸에 다른 물체가 있는가"를 여기에 더한다.
- * (플레이어 모듈은 이 함수만 알고, 무엇이 막는지는 모른다)
+ * 그 칸이 막혀 있다면 "무엇이" 막는가. 막히지 않았으면 null.
+ *
+ * 충돌 판정(canEnter)과 디버그 표시(F2 격자, 앞 칸 정보)가 모두 이 함수 하나를 쓴다.
+ * 디버그용 판정을 따로 만들면, 둘 중 하나만 고쳤을 때 "격자에는 비어 보이는데 막히는" 일이 생긴다.
+ *
+ * 타일을 먼저 본다. 벽 위에 표지판이 있으면 "tile"로 보고된다 (어느 쪽이든 막힌다는 결론은 같다).
+ * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치로 판정한다.
  */
-function canEnter(tileX: number, tileY: number): boolean {
-  return isPassable(map, tileset, tileX, tileY)
+function getBlockReason(tileX: number, tileY: number): BlockReason | null {
+  if (!isPassable(map, tileset, tileX, tileY)) return 'tile'
+  if (isBlockedByObject(objects, tileX, tileY)) return 'object'
+  return null
 }
 
-/** 바라보는 방향의 바로 앞 칸. 디버그 표시용 (Phase 4의 "조사"가 이 칸을 쓴다) */
+/**
+ * 그 칸에 들어갈 수 있는가. 타일 충돌 + 오브젝트 충돌.
+ * 플레이어 모듈은 이 함수만 알고, 무엇이 막는지는 모른다.
+ * 그래서 오브젝트 충돌을 더하는 데 player.ts는 한 줄도 바뀌지 않았다.
+ */
+function canEnter(tileX: number, tileY: number): boolean {
+  return getBlockReason(tileX, tileY) === null
+}
+
+/** 바라보는 방향의 바로 앞 칸. 조사 대상과 디버그 표시에 쓴다. */
 function getFacingTile(): { x: number; y: number } {
   const { dx, dy } = DIRECTION_VECTORS[player.facing]
   return { x: player.tileX + dx, y: player.tileY + dy }
 }
 
+/**
+ * 확인 키가 "이번 프레임에 방금" 눌렸는가.
+ *
+ * isHeld가 아니라 isPressed를 쓴다. isHeld면 키를 누르고 있는 동안 매 프레임 조사가 반복된다
+ * (Phase 5에서는 대화가 끝나자마자 다시 시작되는 버그가 된다).
+ * input.ts가 OS의 자동 반복(event.repeat)을 무시하므로, 꾹 누르고 있어도 한 번만 true가 된다.
+ *
+ * 어떤 키가 "확인"인지는 게임의 규칙이라 input.ts가 아니라 여기서 정한다. (input.ts는 키의 의미를 모른다)
+ * Phase 5에서 대화를 넘기는 키도 이 함수를 쓴다.
+ */
+function isConfirmPressed(): boolean {
+  return isPressed('KeyZ') || isPressed('Space') || isPressed('Enter')
+}
+
+/**
+ * 조사: 앞 칸의 오브젝트에 반응한다. 반응했으면 true.
+ *
+ * 멈춰 있을 때만 조사한다. 이동 중에는 논리 위치(tileX, tileY)가 이미 "도착할 칸"이라,
+ * 화면에 보이는 위치보다 한 칸 앞을 조사하게 된다. (이동 중에 누른 키는 버려진다. 한 칸은 0.25초라 체감이 거의 없다)
+ *
+ * 대상은 런타임 상태의 위치로 찾고, 반응도 런타임 상태(facing)만 바꾼다. 정의(def)는 건드리지 않는다.
+ */
+function tryInteract(): boolean {
+  if (player.moving || !isConfirmPressed()) return false
+
+  const front = getFacingTile()
+  const target = findObjectAt(objects, front.x, front.y)
+  if (!target) return false
+
+  // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
+  // color 오브젝트(표지판)도 facing 값은 바뀌지만, 그리기가 방향을 쓰지 않으므로 겉모습은 그대로다.
+  // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
+  target.facing = oppositeDirection(player.facing)
+
+  // Phase 4의 반응은 여기까지. 실제 대사는 Phase 5 대화 시스템에서 붙인다.
+  lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
+  return true
+}
+
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
+
+// 마지막 조사 결과. 디버그 표시용. count는 "키를 누르고 있어도 한 번만 반응하는지" 확인하는 데 쓴다.
+let lastInteraction: { id: string; count: number } | null = null
 
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
-  updatePlayer(player, dt, readDirection(), canEnter)
+  // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
+  // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
+  // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
+  // Phase 5의 "대화 중 입력 잠금"이 이 구조를 확장한 것이 된다.
+  const interacted = tryInteract()
+  if (!interacted) {
+    updatePlayer(player, dt, readDirection(), canEnter)
+  }
 
   // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.
   const world = getMapPixelSize(map)
@@ -174,8 +247,10 @@ function render(): void {
   // Canvas에는 z-index가 없다. "앞에 보이게" 하려면 "나중에 그리는" 수밖에 없다.
   const lowerDrawn = drawLayer(ctx, map, map.lower, tileset, view)
 
-  // 맵 위의 물체 (월드 타일 (3, 3) 위치)
-  ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
+  // 오브젝트 → 플레이어 고정 순서. 스프라이트가 16×16이라 캐릭터끼리 겹치지 않으므로 y 정렬이 필요 없다.
+  // (지나갈 수 있는 오브젝트 위에 플레이어가 서면 플레이어가 위에 보여야 하므로, 오브젝트를 먼저 그린다)
+  // 정의(map.objects)가 아니라 런타임 상태(objects)를 그린다. 위치와 방향은 게임 중에 바뀔 수 있다.
+  drawMapObjects(ctx, objects, objectSheets)
 
   drawPlayer(ctx, player, playerSprite)
 
@@ -184,7 +259,7 @@ function render(): void {
   // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
   // 강조 칸은 플레이어의 "논리 위치"다. 이동 중에는 이미 도착할 칸이 강조된다 (칸 예약 확인용).
   const world = getMapPixelSize(map)
-  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, (x, y) => !canEnter(x, y))
+  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, getBlockReason)
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
@@ -197,12 +272,33 @@ function render(): void {
     `  ${player.moving ? '이동 중' : '멈춤'} ${player.progress.toFixed(2)}, 방향 ${player.facing}`,
     `  lower: ${describeTile(map.lower, player.tileX, player.tileY)}`,
     `  upper: ${describeTile(map.upper, player.tileX, player.tileY)}`,
-    `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${canEnter(facing.x, facing.y) ? '통행 가능' : '막힘'}`,
+    `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
+    `    오브젝트: ${describeObject(facing.x, facing.y)}`,
+    `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
     `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
   ])
+}
+
+/** 디버그용: 칸의 통행 상태 */
+function describeBlock(tileX: number, tileY: number): string {
+  switch (getBlockReason(tileX, tileY)) {
+    case 'tile':
+      return '막힘(타일)'
+    case 'object':
+      return '막힘(오브젝트)'
+    case null:
+      return '통행 가능'
+  }
+}
+
+/** 디버그용: 칸에 있는 오브젝트를 "id solid 방향"으로 (런타임 상태 기준) */
+function describeObject(tileX: number, tileY: number): string {
+  const obj = findObjectAt(objects, tileX, tileY)
+  if (!obj) return '없음'
+  return `${obj.def.id} ${obj.def.solid ? 'solid' : '통과'} (${obj.tileX}, ${obj.tileY}) ${obj.facing}`
 }
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
@@ -218,11 +314,17 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
-const [testImage, playerSprite, { map, tileset }] = await Promise.all([
-  loadImage('assets/test.png'),
+const [playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/player.png'),
   loadMap('field'),
 ])
+
+// 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
+const objectSheets = await loadObjectSprites(map.objects)
+
+// 맵의 오브젝트 정의로 런타임 상태를 만든다. 충돌, 조사, 그리기는 모두 이쪽을 본다.
+// (Phase 7에서 GameState로 옮긴다)
+const objects = createMapObjects(map.objects)
 
 initDebug()
 initInput()
