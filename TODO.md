@@ -5,8 +5,8 @@
 - [x] Phase 0+1. 셋업, 게임 루프, 렌더링, 입력, 에셋 로딩
 - [x] Phase 2. 타일맵, 카메라, 디버그 표시
 - [x] Phase 3. 플레이어 칸 단위 이동, 타일 충돌
-- [ ] Phase 4. 맵 오브젝트(NPC), 오브젝트 충돌, 상호작용 ← **다음**
-- [ ] Phase 5. 대화 시스템 (단독 버전), 입력 잠금
+- [x] Phase 4. 맵 오브젝트(NPC), 오브젝트 충돌, 상호작용
+- [ ] Phase 5. 대화 시스템 (단독 버전), 입력 잠금 ← **다음**
 - [ ] Phase 6. 이벤트 실행기, 스위치, 변수, 조건 분기, 아이템
 - [ ] Phase 7. 맵 이동, 게임 상태 정리, 최소 메뉴
 - [ ] Phase 8. 세이브 / 로드
@@ -15,7 +15,16 @@
 
 ---
 
-## Phase 4 (다음)
+## Phase 5 (다음)
+
+- [ ] `feat/map-objects` PR 및 머지
+- [ ] 설계 검토 결정: 글자 그리기 방식(픽셀 웹폰트 / 시스템 폰트 / DOM), 폰트 선택과 파일 확보, 대사 데이터 형식(`message`), 줄바꿈과 너비 검증, 페이지당 줄 수, 타자기 효과, 입력 잠금 구조, 대화 종료 직후 이동
+- [ ] 브랜치 생성 (예: `feat/dialogue`)
+- [ ] 구현 (설계 확정 후 단계별로: 5-1 폰트 시험 → 5-2 대화창 → 5-3 입력 잠금 → 5-4 타자기 효과)
+
+---
+
+## 완료: Phase 4 (브랜치 `feat/map-objects`)
 
 - [x] `feat/player-movement-collision` PR 및 머지 (#2)
 - [x] 설계 검토: 맵 오브젝트 데이터 구조, NPC 배치, 오브젝트 충돌, 조사 키와 상호작용 대상 탐색, y 정렬, 작업 목록
@@ -51,7 +60,7 @@ tilemap.ts         → constants, assets, validate, mapObjects
 main.ts            → 전부
 ```
 
-### 4-1. 오브젝트 데이터와 그리기 (충돌 없음 — 플레이어가 NPC를 통과하는 것이 정상)
+### 4-1. 오브젝트 데이터와 그리기 — `7906bee`
 - [x] ① `validate.ts`: `tilemap.ts`의 `JsonObject`, `isObject`, `fail`, `readString`, `readBoolean`, `readPositiveInt` 이동, `readInteger` 추가 (동작 변경 없음)
 - [x] ② `direction.ts`: `Direction`, `DIRECTION_VECTORS`, `oppositeDirection` (import 없음)
 - [x] ③ `characterSprite.ts`: 시트 배치(행/열 상수), `drawCharacterFrame(ctx, sheet, x, y, facing, column)`. `player.ts`는 프레임 선택만 하고 이 함수로 그림
@@ -61,24 +70,24 @@ main.ts            → 전부
 - [x] ⑦ `field.json`: 표지판 (3, 3) color, NPC (12, 8) down, NPC (5, 11) right
 - [x] ⑧ `main.ts`: 시작 순서에 스프라이트 로딩, 런타임 오브젝트 생성, 그리기 순서 lower → 오브젝트 → 플레이어 → upper
 - [x] ⑨ `testImage` 코드와 `public/assets/test.png` 삭제, `CLAUDE.md` 구조 설명과 `assets.ts` 주석 예시 경로 수정
-- [x] 검증: 단계마다 `npm run build`, 브라우저 확인, 검증 에러 9종은 Node에서 `parseObjects`에 직접 넣어 확인 — `7906bee`
+- [x] 검증: 단계마다 `npm run build`, 브라우저 확인, 검증 에러 9종은 Node에서 `parseObjects`에 직접 넣어 확인
 
-### 4-2. 오브젝트 충돌
+### 4-2. 오브젝트 충돌 — `fdc85b4`
 - [x] `mapObjects.ts`: `findObjectAt`, `isBlockedByObject` (런타임 위치 기준 선형 탐색)
 - [x] `main.ts`: `getBlockReason`(타일 → 오브젝트 순) 하나로 `canEnter`와 디버그 표시가 같은 판정을 씀. `player.ts`는 변경 없음
 - [x] F2 격자: 막힌 이유별 색 (빨강 = 타일, 보라 = solid 오브젝트)
 - [x] 디버그 앞 칸: 막힌 이유, 오브젝트 id / solid / 런타임 위치와 방향
-- [x] 브라우저 확인 — `fdc85b4`
+- [x] 브라우저 확인
 
-### 4-3. 상호작용
+### 4-3. 상호작용 — `99529f9`
 - [x] `isConfirmPressed` (`main.ts`): `KeyZ` / `Space` / `Enter`, `isPressed` 기준이라 누르고 있어도 한 번만
 - [x] `tryInteract`: 멈춰 있을 때만, 앞 칸의 오브젝트를 런타임 위치로 찾음
 - [x] update 순서: 조사 → (조사하지 않았으면) 이동. 조사한 프레임에는 이동하지 않음
 - [x] 반응: 대상의 런타임 `facing`을 `oppositeDirection(플레이어 방향)`으로. 정의는 건드리지 않음
 - [x] 디버그: `조사 <id> (누적 N회)`
-- [ ] 브라우저 확인
+- [x] 브라우저 확인
 
-### 메모
+### 다음 단계로 넘길 메모
 
 - Phase 3 메모의 "NPC가 생기면 y 정렬이 필요하다"는 정정한다. 스프라이트가 16×16이면 캐릭터끼리 겹치지 않는다. y 정렬은 스프라이트가 한 칸보다 키가 커질 때 필요하다.
 - 이동 중에 누른 확인 키는 버려진다 (멈춘 뒤 다시 눌러야 함). 불편하면 Phase 5에서 "입력 예약"을 검토한다.
