@@ -17,6 +17,9 @@ export const WINDOW_MARGIN = 8
 /** 창 안의 기본 글자색. pixelText.drawLine은 '#rrggbb' 형식만 받는다. */
 export const COLOR_TEXT = '#f4f4f4'
 
+/** 고를 수 없는 항목의 글자색 (8-2, 세이브가 없을 때의 "이어하기"). 배경 위에서 읽히되 흰 글자와 확실히 구별되게. */
+export const COLOR_TEXT_DISABLED = '#566c86'
+
 const COLOR_BOX = '#1a1c2c'
 const COLOR_BORDER = '#94b0c2'
 

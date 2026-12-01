@@ -12,6 +12,7 @@
  * (update 분기가 메뉴만 실행) 아이템 개수가 바뀔 수 없다.
  */
 
+import { choicesHeight, drawChoices, moveCursor } from './choiceList.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from './constants.ts'
 import { drawLine, LINE_HEIGHT, measureLine } from './pixelText.ts'
 import { COLOR_TEXT, drawWindow, WINDOW_MARGIN, WINDOW_PADDING } from './uiWindow.ts'
@@ -72,10 +73,8 @@ export function updateMenu(menu: Menu, input: MenuInput): 'open' | 'closed' | 't
 
   if (input.cancel) return 'closed'
 
-  // 커서는 끝에서 반대쪽 끝으로 넘어간다 (항목이 셋뿐이라 한 번에 닿는 편이 빠르다).
-  // + ENTRIES.length: 음수의 % 결과가 음수가 되지 않게.
-  if (input.up) menu.cursor = (menu.cursor - 1 + ENTRIES.length) % ENTRIES.length
-  if (input.down) menu.cursor = (menu.cursor + 1) % ENTRIES.length
+  // 커서 이동(끝에서 넘어가기)은 타이틀과 같은 규칙이라 choiceList에 있다 (8-2).
+  menu.cursor = moveCursor(menu.cursor, ENTRIES.length, input.up, input.down)
 
   if (input.confirm) {
     const entry: MenuEntry = ENTRIES[menu.cursor]
@@ -112,10 +111,7 @@ export function describeMenu(menu: Menu): string {
 const MAIN_WIDTH = 96
 const MAIN_X = SCREEN_WIDTH - WINDOW_MARGIN - MAIN_WIDTH
 const MAIN_Y = WINDOW_MARGIN
-const MAIN_HEIGHT = WINDOW_PADDING * 2 + LINE_HEIGHT * ENTRIES.length
-
-/** 커서(▶)가 차지하는 폭. 글자는 이만큼 오른쪽에서 시작한다. */
-const CURSOR_SPACE = 10
+const MAIN_HEIGHT = WINDOW_PADDING * 2 + choicesHeight(ENTRIES.length)
 
 /** 두 창 사이 간격 */
 const GAP = 4
@@ -138,13 +134,10 @@ const ITEMS_MAX_ROWS = Math.floor((SCREEN_HEIGHT - WINDOW_MARGIN * 2 - WINDOW_PA
  */
 export function drawMenu(ctx: CanvasRenderingContext2D, menu: Menu, soundEnabled: boolean): void {
   drawWindow(ctx, MAIN_X, MAIN_Y, MAIN_WIDTH, MAIN_HEIGHT)
-  ENTRIES.forEach((entry, i) => {
-    const y = MAIN_Y + WINDOW_PADDING + i * LINE_HEIGHT
-    drawLine(ctx, entryLabel(entry, soundEnabled), MAIN_X + WINDOW_PADDING + CURSOR_SPACE, y, COLOR_TEXT)
-  })
+  // 메뉴 항목은 모두 언제나 고를 수 있다.
   // 아이템 창이 열려 있어도 메인 커서는 그대로 둔다. "어느 항목에서 열었는지"가 보인다.
-  // 커서 세로 위치: 글자 줄(16px) 안에서 5px 높이 화살표를 가운데쯤(위에서 5px)에 둔다.
-  drawCursor(ctx, MAIN_X + WINDOW_PADDING, MAIN_Y + WINDOW_PADDING + menu.cursor * LINE_HEIGHT + 5)
+  const choices = ENTRIES.map((entry) => ({ label: entryLabel(entry, soundEnabled), enabled: true }))
+  drawChoices(ctx, MAIN_X + WINDOW_PADDING, MAIN_Y + WINDOW_PADDING, choices, menu.cursor)
 
   if (menu.screen === 'items') {
     drawItemsWindow(ctx, menu.items)
@@ -181,12 +174,4 @@ function drawItemsWindow(ctx: CanvasRenderingContext2D, items: readonly MenuItem
     const countX = ITEMS_X + ITEMS_WIDTH - WINDOW_PADDING - measureLine(countText)
     drawLine(ctx, countText, countX, y, COLOR_TEXT)
   })
-}
-
-/** 3×5 픽셀 오른쪽 화살표(▶). 대화창의 ▼처럼 글자 대신 fillRect로 찍는다. */
-function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  ctx.fillStyle = COLOR_TEXT
-  ctx.fillRect(x, y, 1, 5)
-  ctx.fillRect(x + 1, y + 1, 1, 3)
-  ctx.fillRect(x + 2, y + 2, 1, 1)
 }
