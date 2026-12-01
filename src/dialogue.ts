@@ -17,6 +17,7 @@
 
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from './constants.ts'
 import { drawLine, LINE_HEIGHT, measureLine } from './pixelText.ts'
+import { COLOR_TEXT, drawWindow, WINDOW_MARGIN, WINDOW_PADDING } from './uiWindow.ts'
 import { fail } from './validate.ts'
 
 // ---------------------------------------------------------------------------
@@ -32,8 +33,9 @@ import { fail } from './validate.ts'
 /** 한 페이지의 최대 줄 수 */
 export const MAX_LINES = 3
 
-const MARGIN = 8
-const PADDING = 8
+// 여백·색·테두리는 메뉴와 같은 값을 쓴다 (uiWindow.ts, 7-3)
+const MARGIN = WINDOW_MARGIN
+const PADDING = WINDOW_PADDING
 const BOX_WIDTH = SCREEN_WIDTH - MARGIN * 2
 const BOX_HEIGHT = PADDING * 2 + LINE_HEIGHT * MAX_LINES
 const BOX_X = MARGIN
@@ -46,10 +48,6 @@ export const TEXT_WIDTH = BOX_WIDTH - PADDING * 2
 const CHARS_PER_SECOND = 30
 /** 넘김 표시(▼)가 켜졌다 꺼지는 반주기(초) */
 const BLINK_SECONDS = 0.4
-
-const COLOR_BOX = '#1a1c2c'
-const COLOR_BORDER = '#94b0c2'
-const COLOR_TEXT = '#f4f4f4'
 
 // ---------------------------------------------------------------------------
 // 상태
@@ -184,14 +182,7 @@ export function checkPagesFit(pages: readonly string[], where: string): void {
 // ---------------------------------------------------------------------------
 
 export function drawDialogue(ctx: CanvasRenderingContext2D, dialogue: Dialogue): void {
-  // 창 배경과 1px 테두리 (선은 stroke 대신 fillRect로: 반 픽셀 번짐 방지)
-  ctx.fillStyle = COLOR_BOX
-  ctx.fillRect(BOX_X, BOX_Y, BOX_WIDTH, BOX_HEIGHT)
-  ctx.fillStyle = COLOR_BORDER
-  ctx.fillRect(BOX_X, BOX_Y, BOX_WIDTH, 1)
-  ctx.fillRect(BOX_X, BOX_Y + BOX_HEIGHT - 1, BOX_WIDTH, 1)
-  ctx.fillRect(BOX_X, BOX_Y, 1, BOX_HEIGHT)
-  ctx.fillRect(BOX_X + BOX_WIDTH - 1, BOX_Y, 1, BOX_HEIGHT)
+  drawWindow(ctx, BOX_X, BOX_Y, BOX_WIDTH, BOX_HEIGHT)
 
   // 보이는 글자 수를 줄마다 나눠 쓴다. 앞 줄을 다 채운 만큼만 다음 줄로 넘어간다.
   let remaining = visibleCharCount(dialogue)

@@ -1,5 +1,5 @@
 import { loadFont, loadImage } from './assets.ts'
-import { playBlip } from './audio.ts'
+import { isSoundEnabled, playBlip, setSoundEnabled } from './audio.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import {
@@ -14,7 +14,7 @@ import {
   toggleStatePanel,
 } from './debug.ts'
 import { loadDatabase } from './database.ts'
-import { checkCondition, createGameState, describeGameState } from './gameState.ts'
+import { checkCondition, createGameState, describeGameState, getItemCount } from './gameState.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
@@ -41,6 +41,14 @@ import {
   isBlockedByObject,
   type MapObject,
 } from './mapObjects.ts'
+import {
+  describeMenu,
+  drawMenu,
+  type Menu,
+  type MenuItemLine,
+  openMenu,
+  updateMenu,
+} from './menu.ts'
 import { FONT_FAMILY, FONT_PATH } from './pixelText.ts'
 import { drawPlayer, getPixelPosition, placePlayer, updatePlayer } from './player.ts'
 import {
@@ -139,7 +147,7 @@ onResize()
 //   게임 내내:   gameState (스위치·변수·아이템, 현재 맵 ID, 플레이어) — 세이브 단위. 아래 시작 순서에서 만든다.
 //   정적 데이터: database, world (모든 맵) — 읽기 전용
 //   현재 맵 동안: session — 맵에 들어갈 때마다 새로 만든다
-//   잠깐:        dialogue, interpreter — 실행 중에는 세이브하지 않는다
+//   잠깐:        dialogue, interpreter, transition, menu — 실행 중에는 세이브하지 않는다
 
 /**
  * 지금 있는 맵의 세션. 맵·타일셋은 world의 정적 데이터를 "가리키기만" 하고,
@@ -277,6 +285,39 @@ function isConfirmPressed(): boolean {
 }
 
 /**
+ * 취소 키가 "이번 프레임에 방금" 눌렸는가 (7-3). 메뉴를 열고, 메뉴 안에서 한 단계 돌아가고, 닫는다.
+ * X는 Z 옆이라 한 손으로 확인·취소를 누를 수 있다. Esc는 "닫기"로 익숙한 키다.
+ * 확인 키처럼 키의 의미는 여기서 정한다 (input.ts는 모른다).
+ */
+function isCancelPressed(): boolean {
+  return isPressed('KeyX') || isPressed('Escape')
+}
+
+/**
+ * 메뉴를 열 때 보여줄 아이템 목록: 가진 것(1개 이상)만, items.json의 선언 순서대로.
+ * gameState(개수)와 database(이름)를 둘 다 아는 곳이 main이라 여기서 만든다. 메뉴는 결과 목록만 받는다.
+ */
+function ownedItems(): MenuItemLine[] {
+  const lines: MenuItemLine[] = []
+  for (const [id, def] of database.items) {
+    const count = getItemCount(gameState, id)
+    if (count > 0) lines.push({ name: def.name, count })
+  }
+  return lines
+}
+
+/**
+ * 필드에서 메뉴 열기를 시도한다. 열었으면 true.
+ * 멈춰 있을 때만 연다. 이동 중에 열면 플레이어가 칸 사이에 멈춘 채로 남는다
+ * (그 상태로 세이브하는 것을 Phase 8에서 막기도 쉬워진다: 메뉴가 열려 있다 = 칸 위에 서 있다).
+ */
+function tryOpenMenu(): boolean {
+  if (gameState.player.moving || !isCancelPressed()) return false
+  menu = openMenu(ownedItems())
+  return true
+}
+
+/**
  * 조사: 앞 칸의 오브젝트에 반응한다. 반응했으면 true.
  *
  * 멈춰 있을 때만 조사한다. 이동 중에는 논리 위치(tileX, tileY)가 이미 "도착할 칸"이라,
@@ -321,6 +362,9 @@ let interpreter: Interpreter | null = null
 
 // 맵 전환(페이드) 중이면 그 전환. 없으면 null. 전환 중에는 아무도 입력을 받지 않는다 (update 분기 맨 앞).
 let transition: Transition<MapTarget> | null = null
+
+// 열린 메뉴. 없으면 null (dialogue와 같은 규칙). 필드에서 멈춰 있을 때만 열리므로 대화·실행기·전환과 겹치지 않는다.
+let menu: Menu | null = null
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -368,6 +412,7 @@ function update(dt: number): void {
   //    (방향키를 계속 누르고 있으면 다음 프레임부터 걷는다)
   //
   // 6-2부터 분기가 셋이다: 대화 중 → 대화 / 이벤트 실행 중 → 실행기 / 그 외 → 조사, 이동.
+  // (7-2에서 맨 앞에 전환, 7-3에서 필드 앞에 메뉴가 붙어 다섯이 되었다)
   // 순서가 곧 우선순위다. 실행기가 대사를 요청해서 대화가 열리면, 대화가 닫힐 때까지 실행기는 불리지 않는다(= 기다림).
   // 실행기를 위해 "대화 중이면 기다려라" 같은 검사를 따로 둘 필요가 없다. 분기 순서가 그 일을 한다.
   //
@@ -420,11 +465,30 @@ function update(dt: number): void {
           break
       }
     }
+  } else if (menu) {
+    // 7-3: 메뉴는 실행기 다음, 필드 앞. 메뉴는 필드에서만 열리므로 실제로 앞의 분기들과 겹치지는 않는다.
+    // 메뉴를 여는 X는 필드 분기에서 처리되고, 메뉴 분기는 다음 프레임부터 돈다 → 여는 X가 바로 닫지 않는다.
+    // 메뉴를 닫는 X는 여기서 처리되고 같은 프레임에 필드는 돌지 않는다 → 닫자마자 다시 열리지 않는다.
+    // (대화를 여닫는 Z와 같은 이유. 분기 하나가 프레임의 입력을 가져간다)
+    const result = updateMenu(menu, {
+      up: isPressed('ArrowUp'),
+      down: isPressed('ArrowDown'),
+      confirm: isConfirmPressed(),
+      cancel: isCancelPressed(),
+    })
+    if (result === 'closed') {
+      menu = null
+    } else if (result === 'toggleSound') {
+      setSoundEnabled(!isSoundEnabled())
+      // 켰을 때 한 번 울려서 "켜졌다"를 귀로 확인시킨다. 껐을 때는 playBlip이 알아서 조용하다.
+      playBlip()
+    }
   } else {
     // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
     // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
     // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
-    const interacted = tryInteract()
+    // 메뉴 열기도 같은 규칙이다: 조사 → 메뉴 → 이동. 연 프레임에는 걷지 않는다.
+    const interacted = tryInteract() || tryOpenMenu()
     if (!interacted) {
       // 밟기 이벤트 칸에 걸어서 도착하면 updatePlayer가 그 칸에서 멈추고 true를 돌려준다.
       // 이벤트는 실행기를 만들기만 하고, 다음 프레임부터 실행된다 (조사와 같은 규칙).
@@ -506,6 +570,10 @@ function render(): void {
   if (dialogue) {
     drawDialogue(ctx, dialogue)
   }
+  if (menu) {
+    // 소리 상태는 그리는 순간 audio에 묻는다. 메뉴에 복사해 두면 바꿀 때 두 곳을 맞춰야 한다.
+    drawMenu(ctx, menu, isSoundEnabled())
+  }
 
   // 전환 페이드는 맨 마지막. 대화창까지 함께 덮는다 (이동 직후 대사가 있으면 밝아지면서 함께 보인다).
   if (transition) {
@@ -526,6 +594,7 @@ function render(): void {
     `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
     `실행기 ${interpreter ? describeInterpreter(interpreter) : '없음'}`,
     `전환 ${transition ? `→ ${transition.target.map} (${transition.target.x}, ${transition.target.y}) ${transition.swapped ? '들어오기' : '나가기'} ${transitionAlpha(transition).toFixed(2)}` : '없음'}`,
+    `메뉴 ${menu ? describeMenu(menu) : '없음'}  [X/Esc]  소리 ${isSoundEnabled() ? 'ON' : 'OFF'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
