@@ -127,6 +127,14 @@ export function visibleCharCount(dialogue: Dialogue): number {
   return Math.min(pageCharCount(dialogue), Math.floor(dialogue.elapsed * CHARS_PER_SECOND))
 }
 
+/**
+ * 지금 페이지의 index번째 글자 (줄바꿈 제외, visibleCharCount와 같은 기준). 범위 밖이면 ''.
+ * 비트음처럼 "방금 나타난 글자가 무엇인가"를 알아야 하는 쪽을 위한 읽기 함수다.
+ */
+export function pageCharAt(dialogue: Dialogue, index: number): string {
+  return currentPage(dialogue).replaceAll('\n', '')[index] ?? ''
+}
+
 function isPageComplete(dialogue: Dialogue): boolean {
   return visibleCharCount(dialogue) >= pageCharCount(dialogue)
 }

@@ -1,4 +1,5 @@
 import { loadFont, loadImage } from './assets.ts'
+import { playBlip } from './audio.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import {
@@ -21,6 +22,7 @@ import {
   type Dialogue,
   drawDialogue,
   openDialogue,
+  pageCharAt,
   pageCharCount,
   updateDialogue,
   visibleCharCount,
@@ -230,6 +232,28 @@ let lastDt = 0
 // 마지막 조사 결과. 디버그 표시용. count는 "키를 누르고 있어도 한 번만 반응하는지" 확인하는 데 쓴다.
 let lastInteraction: { id: string; count: number } | null = null
 
+/** 비트음 간격: 글자 위치가 이 수의 배수일 때만 울린다. 30자/초에 매 글자 울리면 너무 시끄럽다 (2 → 초당 약 15번). */
+const BLIP_EVERY = 2
+
+/** 소리 나는 글자: 문자(한글, 영문)와 숫자. 공백, 문장부호(. , ! ?), 기호(← →)는 조용히 지나간다. */
+const BLIP_CHAR = /^[\p{L}\p{N}]$/u
+
+/**
+ * 이번 프레임에 새로 나타난 글자(beforeCount ~ afterCount-1) 중 울릴 글자가 있으면 한 번 울린다.
+ *
+ * 프레임이 느리면(dt 최대 0.1초) 한 프레임에 글자가 3개쯤 나올 수 있다. 그래도 소리는 프레임당 한 번이다.
+ * 어떤 글자가 나왔는지는 dialogue에 묻고, 소리는 audio에 맡긴다. 두 모듈은 서로를 모르고 main이 잇는다.
+ * ("..."처럼 문장부호만 있는 대사는 조용히 나온다. 말줄임표가 침묵처럼 느껴지는 효과다)
+ */
+function blipForNewChars(dialogue: Dialogue, beforeCount: number, afterCount: number): void {
+  for (let i = beforeCount; i < afterCount; i++) {
+    if (i % BLIP_EVERY === 0 && BLIP_CHAR.test(pageCharAt(dialogue, i))) {
+      playBlip()
+      return
+    }
+  }
+}
+
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
   recordFrame()
@@ -251,7 +275,16 @@ function update(dt: number): void {
   // 순서가 곧 우선순위다. 실행기가 대사를 요청해서 대화가 열리면, 대화가 닫힐 때까지 실행기는 불리지 않는다(= 기다림).
   // 실행기를 위해 "대화 중이면 기다려라" 같은 검사를 따로 둘 필요가 없다. 분기 순서가 그 일을 한다.
   if (dialogue) {
-    if (updateDialogue(dialogue, dt, isConfirmPressed()) === 'closed') {
+    // 비트음 판정용으로 update "전"의 위치를 기억한다. 소리는 부수 효과라 render가 아니라 update에서 낸다.
+    const beforePage = dialogue.pageIndex
+    const beforeCount = visibleCharCount(dialogue)
+    const confirm = isConfirmPressed()
+    const result = updateDialogue(dialogue, dt, confirm)
+    // 확인 키를 누른 프레임은 울리지 않는다. "전부 보이기"로 글자가 한꺼번에 나올 때 소리가 몰리지 않게.
+    if (result === 'open' && !confirm && dialogue.pageIndex === beforePage) {
+      blipForNewChars(dialogue, beforeCount, visibleCharCount(dialogue))
+    }
+    if (result === 'closed') {
       dialogue = null
       // 실행기는 이 프레임이 아니라 다음 프레임에 이어간다 (분기는 프레임마다 하나).
       // 그래서 text → text가 연달아 있으면 대화창이 1프레임 사라졌다 다시 열린다. (브라우저에서 확인할 점)
