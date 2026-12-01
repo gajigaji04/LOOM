@@ -14,7 +14,7 @@ import {
   toggleStatePanel,
 } from './debug.ts'
 import { loadDatabase } from './database.ts'
-import { createGameState, describeGameState } from './gameState.ts'
+import { checkCondition, createGameState, describeGameState } from './gameState.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
@@ -28,7 +28,12 @@ import {
   visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
-import { checkCommandRefs, forEachCommand } from './events.ts'
+import {
+  checkCommandRefs,
+  checkConditionRefs,
+  type Condition,
+  forEachCommand,
+} from './events.ts'
 import {
   describeInterpreter,
   type Interpreter,
@@ -150,12 +155,21 @@ function readDirection(): Direction | null {
  * 디버그용 판정을 따로 만들면, 둘 중 하나만 고쳤을 때 "격자에는 비어 보이는데 막히는" 일이 생긴다.
  *
  * 타일을 먼저 본다. 벽 위에 표지판이 있으면 "tile"로 보고된다 (어느 쪽이든 막힌다는 결론은 같다).
- * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치로 판정한다.
+ * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치와 활성 페이지의 solid로 판정한다.
+ * 문이 열리면(door_open) 활성 페이지가 바뀌어 여기 결과도 바뀐다. 격자 표시도 같은 함수라 함께 바뀐다.
  */
 function getBlockReason(tileX: number, tileY: number): BlockReason | null {
   if (!isPassable(map, tileset, tileX, tileY)) return 'tile'
-  if (isBlockedByObject(objects, tileX, tileY)) return 'object'
+  if (isBlockedByObject(objects, tileX, tileY, isConditionMet)) return 'object'
   return null
+}
+
+/**
+ * 조건이 지금 참인가. mapObjects에 넘기는 판정 함수.
+ * mapObjects는 gameState를 모르고 이 함수만 받는다 (player가 canEnter만 받는 것과 같다).
+ */
+function isConditionMet(condition: Condition): boolean {
+  return checkCondition(gameState, condition)
 }
 
 /**
@@ -199,23 +213,26 @@ function tryInteract(): boolean {
   if (player.moving || !isConfirmPressed()) return false
 
   const front = getFacingTile()
-  const target = findObjectAt(objects, front.x, front.y)
+  // 활성 페이지가 없는 오브젝트는 찾아지지 않는다 (없는 것으로 친다).
+  const target = findObjectAt(objects, front.x, front.y, isConditionMet)
   if (!target) return false
 
   // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
   // color 오브젝트(표지판)도 facing 값은 바뀌지만, 그리기가 방향을 쓰지 않으므로 겉모습은 그대로다.
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
-  target.facing = oppositeDirection(player.facing)
+  target.object.facing = oppositeDirection(player.facing)
 
-  // 명령이 있으면 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
+  // 활성 페이지에 명령이 있으면 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
   // 여기서 바로 실행하지 않는 이유: 명령을 실행하는 곳을 update 분기 한 곳으로 모으기 위해서다.
   // (조사 프레임과 첫 대사 사이에 한 프레임이 생기지만, 16ms라 눈에 보이지 않는다)
-  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 이벤트가 시작되는 일은 없다.
-  if (target.def.commands) {
-    interpreter = startInterpreter(target.def.commands)
+  //
+  // 실행기는 "지금 페이지의 명령 목록"을 받아 끝까지 실행한다. 실행 도중 스위치가 바뀌어
+  // 페이지가 넘어가도(상자가 열린 모습으로 바뀌어도) 이미 시작한 명령은 그대로 이어진다.
+  if (target.page.commands) {
+    interpreter = startInterpreter(target.page.commands)
   }
 
-  lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
+  lastInteraction = { id: target.object.def.id, count: (lastInteraction?.count ?? 0) + 1 }
   return true
 }
 
@@ -358,7 +375,8 @@ function render(): void {
   // 오브젝트 → 플레이어 고정 순서. 스프라이트가 16×16이라 캐릭터끼리 겹치지 않으므로 y 정렬이 필요 없다.
   // (지나갈 수 있는 오브젝트 위에 플레이어가 서면 플레이어가 위에 보여야 하므로, 오브젝트를 먼저 그린다)
   // 정의(map.objects)가 아니라 런타임 상태(objects)를 그린다. 위치와 방향은 게임 중에 바뀔 수 있다.
-  drawMapObjects(ctx, objects, objectSheets)
+  // 겉모습은 활성 페이지에서 읽는다. 상자가 열리면(chest_opened) 다음 프레임부터 열린 모습으로 그려진다.
+  drawMapObjects(ctx, objects, objectSheets, isConditionMet)
 
   drawPlayer(ctx, player, playerSprite)
 
@@ -414,9 +432,10 @@ function describeBlock(tileX: number, tileY: number): string {
 
 /** 디버그용: 칸에 있는 오브젝트를 "id solid 방향"으로 (런타임 상태 기준) */
 function describeObject(tileX: number, tileY: number): string {
-  const obj = findObjectAt(objects, tileX, tileY)
-  if (!obj) return '없음'
-  return `${obj.def.id} ${obj.def.solid ? 'solid' : '통과'} (${obj.tileX}, ${obj.tileY}) ${obj.facing}`
+  const found = findObjectAt(objects, tileX, tileY, isConditionMet)
+  if (!found) return '없음'
+  const { object, page, pageIndex } = found
+  return `${object.def.id} 페이지 ${pageIndex}/${object.def.pages.length} ${page.solid ? 'solid' : '통과'} (${object.tileX}, ${object.tileY}) ${object.facing}`
 }
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
@@ -460,12 +479,17 @@ const objects = createMapObjects(map.objects)
 // 두 검사 모두 명령 트리를 끝까지(if의 then/else 안쪽까지) 내려간다. 실행되지 않을 분기의 오류도 여기서 잡힌다.
 //  1) ID 참조: 스위치·변수 ID가 선언(database)에 있는가. 맵과 선언이 모두 로드된 뒤에만 할 수 있다.
 //  2) 대사 폭: 창에 들어가는가. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 뒤에만 할 수 있다.
+// 6-5부터는 모든 페이지를 검사한다. 지금 활성이 아닌 페이지(열린 상자 등)도 언젠가 활성이 되기 때문이다.
 for (const def of map.objects) {
-  if (!def.commands) continue
-  const source = `data/maps/${START_MAP}.json objects "${def.id}"`
-  checkCommandRefs(def.commands, database, source)
-  forEachCommand(def.commands, 'commands', (command, path) => {
-    if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
+  def.pages.forEach((page, index) => {
+    const source = `data/maps/${START_MAP}.json objects "${def.id}" pages[${index}]`
+    // 페이지 조건도 선언된 ID만 참조해야 한다 (if의 조건과 같은 검사)
+    if (page.condition) checkConditionRefs(page.condition, database, `${source} condition`)
+    if (!page.commands) return
+    checkCommandRefs(page.commands, database, source)
+    forEachCommand(page.commands, 'commands', (command, path) => {
+      if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
+    })
   })
 }
 
