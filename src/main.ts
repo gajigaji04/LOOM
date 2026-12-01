@@ -73,7 +73,8 @@ import {
   transitionAlpha,
   updateTransition,
 } from './transition.ts'
-import { hasSave, parseSaveData, readSave } from './saveData.ts'
+import { hasSave, parseSaveData, readSave, toSaveData, writeSave } from './saveData.ts'
+import { loadSettings, saveSettings } from './settings.ts'
 import { describeTitle, drawTitle, openTitle, setTitleMessage, type Title, updateTitle } from './title.ts'
 import { checkWorld, getMapData, isWalkable, loadWorld } from './world.ts'
 
@@ -214,6 +215,23 @@ function loadSavedGame(): GameState | null {
   } catch (error) {
     console.error('세이브를 불러오지 못했습니다:', error instanceof Error ? error.message : error)
     return null
+  }
+}
+
+/**
+ * 지금 게임을 저장하고, 결과를 알릴 대사 한 줄을 돌려준다 (8-3). 메뉴의 'save' 요청에서 부른다.
+ *
+ * 메뉴는 필드에서 멈춰 있을 때만 열리므로, 여기 올 때는 언제나 "이벤트 실행 중 아님 + 칸 위에 서 있음"이다.
+ * 그래서 GameState만 저장하면 되고 잠깐 상태(대화·실행기·전환)는 신경 쓰지 않는다.
+ * 실패(저장소 막힘, 용량 초과)해도 게임은 계속된다. 화면엔 짧게, 이유는 콘솔에 (불러오기 실패와 같은 규칙).
+ */
+function saveGame(): string {
+  try {
+    writeSave(toSaveData(gameState))
+    return '저장했습니다.'
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    return '저장하지 못했습니다.'
   }
 }
 
@@ -551,8 +569,16 @@ function update(dt: number): void {
     })
     if (result === 'closed') {
       menu = null
+    } else if (result === 'save') {
+      // 저장하고 메뉴를 닫은 뒤, 결과를 대사로 보여 준다 (8-3 결정 2).
+      // 실행기 없이 대화만 여는 경로다 (Phase 5 단독 대화와 같다). 대화가 닫히면 실행기가 없으므로 바로 필드로 돌아간다.
+      // 대사는 코드에 있는 짧은 문장이라 checkPagesFit을 거치지 않는다 (한 줄, 창 폭의 절반도 안 된다).
+      menu = null
+      dialogue = openDialogue([saveGame()])
     } else if (result === 'toggleSound') {
       setSoundEnabled(!isSoundEnabled())
+      // 바꿀 때마다 바로 저장한다 (8-3 결정 5). audio와 settings는 서로를 모르고 main이 잇는다.
+      saveSettings({ soundEnabled: isSoundEnabled() })
       // 켰을 때 한 번 울려서 "켜졌다"를 귀로 확인시킨다. 껐을 때는 playBlip이 알아서 조용하다.
       playBlip()
     }
@@ -736,7 +762,11 @@ const world = await loadWorld(database)
 //    하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
 checkWorld(world, database)
 
-// 4) 타이틀을 연다. 게임 상태와 맵 세션은 여기서 만들지 않고, 타이틀에서 고른 뒤 startGame이 만든다 (8-2).
+// 4) 환경 설정(소리)을 읽어 적용한다. 세이브와 따로라서 새 게임이든 이어하기든 같은 값이다 (8-3).
+//    소리는 타이틀 뒤에야 나지만, 타이틀 전에 맞춰 두면 "언제 적용되는가"를 따질 필요가 없다.
+setSoundEnabled(loadSettings().soundEnabled)
+
+// 5) 타이틀을 연다. 게임 상태와 맵 세션은 여기서 만들지 않고, 타이틀에서 고른 뒤 startGame이 만든다 (8-2).
 //    세이브가 있는지만 먼저 본다 ("이어하기"를 켤지). 읽고 검증하는 것은 고른 순간에 한다.
 //    타이틀에서의 첫 키 입력이 브라우저의 "사용자 상호작용"이 되므로, 그 뒤의 소리는 자동 재생 정책에 걸리지 않는다.
 title = openTitle(hasSave())

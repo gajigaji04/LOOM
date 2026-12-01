@@ -1,10 +1,10 @@
 /**
- * 최소 메뉴 (7-3): 아이템 보기, 소리 켜기/끄기, 닫기.
+ * 최소 메뉴 (7-3): 아이템 보기, 저장(8-3), 소리 켜기/끄기, 닫기.
  *
  * dialogue.ts와 같은 모양이다.
  *  - "메뉴가 열려 있다"는 플래그가 아니라 Menu 객체가 있는가(main의 menu !== null)로 표현한다.
- *  - update는 입력을 boolean 묶음으로 받고, 결과를 돌려준다. 닫기·소리 바꾸기는 결과를 받은 main이 한다.
- *  - 이 모듈은 입력도, gameState도, audio도 모른다.
+ *  - update는 입력을 boolean 묶음으로 받고, 결과를 돌려준다. 닫기·저장·소리 바꾸기는 결과를 받은 main이 한다.
+ *  - 이 모듈은 입력도, gameState도, audio도, 세이브도 모른다.
  *    아이템 목록은 열 때 main이 만들어 넘기고(openMenu), 소리 상태는 그릴 때 boolean으로 받는다.
  *    그래서 메뉴는 "무엇을 보여주고 어떤 요청을 할지"만 안다.
  *
@@ -27,8 +27,11 @@ export interface MenuItemLine {
   readonly count: number
 }
 
-/** 메인 메뉴 항목. 순서 = 화면 순서. */
-const ENTRIES = ['items', 'sound', 'close'] as const
+/**
+ * 메인 메뉴 항목. 순서 = 화면 순서.
+ * 게임 진행에 관한 것(아이템, 저장)을 위에, 환경 설정(소리)을 아래에 둔다 (8-3 결정 1).
+ */
+const ENTRIES = ['items', 'save', 'sound', 'close'] as const
 type MenuEntry = (typeof ENTRIES)[number]
 
 export interface Menu {
@@ -60,11 +63,15 @@ export interface MenuInput {
  * 메뉴를 한 프레임 진행한다.
  *  - 'open': 그대로 열려 있다
  *  - 'closed': 닫아라 (main이 menu = null)
+ *  - 'save': 저장해라 (메뉴는 gameState도 저장소도 모른다. main이 저장하고 메뉴를 닫은 뒤 결과를 대사로 보여 준다)
  *  - 'toggleSound': 소리 설정을 뒤집어라 (메뉴는 audio를 모르므로 요청만 한다. 메뉴는 열린 채로)
  *
  * 실행기가 대사를 직접 열지 않고 요청을 돌려주는 것과 같은 방식이다.
  */
-export function updateMenu(menu: Menu, input: MenuInput): 'open' | 'closed' | 'toggleSound' {
+export function updateMenu(
+  menu: Menu,
+  input: MenuInput,
+): 'open' | 'closed' | 'save' | 'toggleSound' {
   if (menu.screen === 'items') {
     // 아이템 창은 보기 전용이다. 확인이든 취소든 메인 메뉴로 돌아간다 (메뉴 전체를 닫지 않는다).
     if (input.confirm || input.cancel) menu.screen = 'main'
@@ -82,6 +89,8 @@ export function updateMenu(menu: Menu, input: MenuInput): 'open' | 'closed' | 't
       case 'items':
         menu.screen = 'items'
         return 'open'
+      case 'save':
+        return 'save'
       case 'sound':
         return 'toggleSound'
       case 'close':
@@ -101,8 +110,9 @@ export function describeMenu(menu: Menu): string {
 //
 //   ┌ 아이템 창 (x=8, 폭 204) ─────────┐ ┌ 메인 (x=216, 폭 96) ┐
 //   │ 녹슨 열쇠                  ×1 │ │ ▶ 아이템          │
-//   │                              │ │   소리  켜짐       │
-//   └──────────────────────────────┘ │   닫기            │
+//   │                              │ │   저장            │
+//   └──────────────────────────────┘ │   소리  켜짐       │
+//                                    │   닫기            │
 //                                    └──────────────────┘
 // 대화창이 화면 아래에 있으므로 메뉴는 위에 둔다 (둘이 같이 열리지는 않지만, 같은 자리를 피하면 헷갈리지 않는다).
 // ---------------------------------------------------------------------------
@@ -148,6 +158,8 @@ function entryLabel(entry: MenuEntry, soundEnabled: boolean): string {
   switch (entry) {
     case 'items':
       return '아이템'
+    case 'save':
+      return '저장'
     case 'sound':
       // 지금 상태를 보여준다. 확인 키를 누르면 반대로 바뀐다.
       return soundEnabled ? '소리  켜짐' : '소리  꺼짐'
