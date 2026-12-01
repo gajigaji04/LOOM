@@ -20,11 +20,27 @@
         /* 확대할 때 픽셀을 보간하지 않고 그대로 키운다 */
         image-rendering: pixelated;
       }
+
+      #debug {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        z-index: 1;
+        padding: 4px 8px;
+        background: rgba(0, 0, 0, 0.6);
+        color: #a7f070;
+        font: 12px/1.4 Consolas, monospace;
+        white-space: pre;
+        /* 디버그 글자가 마우스 입력을 가로채지 않게 한다 */
+        pointer-events: none;
+      }
     </style>
   </head>
   <body>
     <!-- width/height 속성 = 그림을 그리는 해상도. 화면에 보이는 크기(CSS)와는 별개 -->
     <canvas id="screen" width="320" height="240"></canvas>
+    <!-- 개발용 정보 표시. 게임 화면(canvas) 위에 겹쳐서 띄운다 -->
+    <div id="debug"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

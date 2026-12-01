@@ -1,3 +1,4 @@
+import { initDebug, recordFrame, showDebug } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 
@@ -91,9 +92,11 @@ function drawTestPattern(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(right, bottom, TILE_SIZE, TILE_SIZE)
 }
 
+// 현재 배율. 디버그 표시용.
+let currentScale = 1
+
 function onResize(): void {
-  const scale = fitCanvas(canvas)
-  console.log(`배율 ${scale}x (devicePixelRatio ${window.devicePixelRatio})`)
+  currentScale = fitCanvas(canvas)
 }
 
 window.addEventListener('resize', onResize)
@@ -112,8 +115,14 @@ const box = {
   colorIndex: 0,
 }
 
+// 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
+let lastDt = 0
+
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
+  recordFrame()
+  lastDt = dt
+
   // "누르고 있음" → 누르는 동안 계속 이동
   let dx = 0
   let dy = 0
@@ -147,7 +156,14 @@ function render(): void {
   // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
   ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
+
+  showDebug([
+    `dt  ${(lastDt * 1000).toFixed(2)} ms`,
+    `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)}`,
+    `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
+  ])
 }
 
+initDebug()
 initInput()
 startLoop(update, render)
