@@ -1,3 +1,4 @@
+import { loadImage } from './assets.ts'
 import { initDebug, recordFrame, showDebug } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
@@ -27,6 +28,11 @@ function getContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
 
 const canvas = getCanvas()
 const ctx = getContext(canvas)
+
+// 캔버스 "안에서" 이미지를 확대/축소해 그릴 때 픽셀을 보간하지 않는다.
+// (CSS의 image-rendering: pixelated는 캔버스 "전체"를 화면에 확대할 때 적용되는 별개의 설정이다)
+// 주의: canvas.width/height를 다시 설정하면 컨텍스트 상태가 초기화되어 이 값도 되돌아간다.
+ctx.imageSmoothingEnabled = false
 
 /**
  * 창 크기에 들어가는 가장 큰 "정수 배율"로 캔버스의 표시 크기와 위치를 정한다.
@@ -157,12 +163,25 @@ function render(): void {
   ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
 
+  // 이미지: 원래 크기(16×16)와 캔버스 안에서 3배 확대(48×48)
+  ctx.drawImage(testImage, 2 * TILE_SIZE, 2 * TILE_SIZE)
+  ctx.drawImage(testImage, 4 * TILE_SIZE, 2 * TILE_SIZE, TILE_SIZE * 3, TILE_SIZE * 3)
+
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
     `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)}`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
   ])
 }
+
+// ---------------------------------------------------------------------------
+// 시작 순서: 에셋 로드 → (완료 후) 입력과 루프 시작
+// ---------------------------------------------------------------------------
+
+// 최상위 await: 이미지가 도착할 때까지 아래 코드는 실행되지 않는다.
+// 로드에 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일 경로가 찍힌다.
+// 에셋이 여러 개가 되면 Promise.all로 동시에 요청한다 (하나씩 await하면 순서대로 기다리느라 느리다).
+const testImage = await loadImage('assets/test.png')
 
 initDebug()
 initInput()
