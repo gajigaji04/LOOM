@@ -17,6 +17,7 @@
  * 입력도 읽지 않는다. 확인 키는 대화만 소비한다.
  */
 
+import type { Direction } from './direction.ts'
 import type { Command } from './events.ts'
 import {
   changeItemCount,
@@ -39,7 +40,16 @@ export interface Interpreter {
 }
 
 /** 실행기가 main에 부탁하는 일. 이 요청이 끝날 때까지(대화가 닫힐 때까지) 실행기는 멈춰 있다. */
-export type InterpreterRequest = { readonly kind: 'text'; readonly pages: readonly string[] }
+export type InterpreterRequest =
+  | { readonly kind: 'text'; readonly pages: readonly string[] }
+  /** 맵 이동. main이 페이드와 맵 교체를 끝낼 때까지 실행기는 멈춰 있다. */
+  | {
+      readonly kind: 'transfer'
+      readonly map: string
+      readonly x: number
+      readonly y: number
+      readonly facing: Direction | null
+    }
 
 export function startInterpreter(commands: readonly Command[]): Interpreter {
   return { stack: [{ commands, index: 0 }] }
@@ -78,6 +88,15 @@ export function stepInterpreter(
       // ── 기다리는 명령: 요청을 돌려주고 멈춘다 ──
       case 'text':
         return { kind: 'text', pages: command.pages }
+      case 'transfer':
+        // 맵을 직접 바꾸지 않는다. 실행기는 맵도 세션도 모른다. 요청만 돌려주고 main이 전환한다.
+        return {
+          kind: 'transfer',
+          map: command.map,
+          x: command.x,
+          y: command.y,
+          facing: command.facing,
+        }
 
       // ── 즉시 명령: 처리하고 같은 프레임에 다음 명령으로 ──
       case 'setSwitch':

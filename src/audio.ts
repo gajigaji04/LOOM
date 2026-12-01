@@ -1,5 +1,5 @@
 /**
- * 소리. 지금은 대사 비트음 하나뿐이다.
+ * 소리. 지금은 대사 비트음 하나와, 켜기/끄기 설정뿐이다.
  *
  * 소리 파일 대신 Web Audio API로 직접 만든다 (합성).
  *   OscillatorNode(사각파) → GainNode(음량 변화) → 스피커(destination)
@@ -44,8 +44,28 @@ function getContext(): AudioContext | null {
   return context
 }
 
+/**
+ * 소리를 낼 것인가 (7-3 메뉴의 "소리 켜기/끄기").
+ *
+ * GameState에 넣지 않는다. 스위치·아이템은 "게임의 진행"이고, 소리는 "플레이하는 사람의 환경 설정"이다.
+ * 세이브 파일을 불러올 때 소리 설정까지 그 시점으로 돌아가면 이상하다. (설정을 저장하려면 세이브와 따로)
+ *
+ * "언제 울릴지"를 정하는 main이 매번 검사하지 않고 여기서 막는다.
+ * 소리 내는 곳이 늘어나도 끄기를 빠뜨리는 곳이 생기지 않는다 (입력 잠금을 분기 하나로 모은 것과 같은 이유).
+ */
+let soundEnabled = true
+
+export function isSoundEnabled(): boolean {
+  return soundEnabled
+}
+
+export function setSoundEnabled(enabled: boolean): void {
+  soundEnabled = enabled
+}
+
 /** 짧은 "삑" 하나. 부를 때마다 오실레이터를 새로 만든다 (오실레이터는 한 번 stop하면 다시 start할 수 없다). */
 export function playBlip(): void {
+  if (!soundEnabled) return
   const ctx = getContext()
   if (!ctx) return
 

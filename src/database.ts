@@ -11,7 +11,8 @@
  */
 
 import { loadJson } from './assets.ts'
-import { fail, isObject, readString } from './validate.ts'
+import { type Direction, isDirection } from './direction.ts'
+import { fail, isObject, readInteger, readString } from './validate.ts'
 
 /** 아이템 정의. 이 프로젝트의 아이템은 열쇠·퍼즐용이라 이름 말고는 속성이 없다. */
 export interface ItemDef {
@@ -27,6 +28,20 @@ export interface Database {
   readonly variables: ReadonlySet<string>
   /** 아이템 ID → 정의. Map인 이유: ID로 이름을 찾아야 하므로. 선언 순서가 유지되어 표시 순서로 쓴다. */
   readonly items: ReadonlyMap<string, ItemDef>
+  /**
+   * 게임에 있는 맵 ID 목록 (= data/maps/<ID>.json). 시작할 때 전부 미리 로드하고 검사한다 (world.ts).
+   * 스위치처럼 선언해 두면, 맵 이동 명령(7-2)의 목적지 오타도 시작할 때 잡을 수 있다.
+   */
+  readonly maps: ReadonlySet<string>
+  /** 새 게임의 시작 위치. 맵 범위와 통행 가능 여부는 맵을 읽은 뒤 world.ts가 확인한다. */
+  readonly start: StartPoint
+}
+
+export interface StartPoint {
+  readonly map: string
+  readonly x: number
+  readonly y: number
+  readonly facing: Direction
 }
 
 const SYSTEM_PATH = 'data/system.json'
@@ -48,11 +63,34 @@ export async function loadDatabase(): Promise<Database> {
 export function parseDatabase(rawSystem: unknown, rawItems: unknown): Database {
   if (!isObject(rawSystem)) fail(SYSTEM_PATH, '최상위는 객체여야 합니다')
 
+  const maps = parseIdList(rawSystem.maps, `${SYSTEM_PATH} "maps"`)
   return {
     switches: parseIdList(rawSystem.switches, `${SYSTEM_PATH} "switches"`),
     variables: parseIdList(rawSystem.variables, `${SYSTEM_PATH} "variables"`),
     items: parseItems(rawItems, ITEMS_PATH),
+    maps,
+    start: parseStart(rawSystem.start, maps, `${SYSTEM_PATH} "start"`),
   }
+}
+
+/**
+ * "start": { "map": "field", "x": 9, "y": 7, "facing": "down" }
+ * 여기서는 모양과 "선언된 맵인가"만 본다. 좌표가 맵 안인지, 걸을 수 있는 칸인지는 맵 데이터가 있어야 알 수 있다.
+ */
+function parseStart(raw: unknown, maps: ReadonlySet<string>, where: string): StartPoint {
+  if (!isObject(raw)) fail(where, '객체여야 합니다')
+  const map = readString(raw, 'map', where)
+  if (!maps.has(map)) fail(where, `맵 "${map}"이 "maps"에 선언되지 않았습니다`)
+
+  // facing만 기본값(down)을 허용한다. 빠뜨려도 시작하자마자 화면에서 보인다 (오브젝트 facing과 같은 규칙).
+  let facing: Direction = 'down'
+  if (raw['facing'] !== undefined) {
+    if (!isDirection(raw['facing'])) {
+      fail(where, '"facing"은 "up", "down", "left", "right" 중 하나여야 합니다')
+    }
+    facing = raw['facing']
+  }
+  return { map, x: readInteger(raw, 'x', where), y: readInteger(raw, 'y', where), facing }
 }
 
 /** ["a", "b"] 같은 ID 문자열 배열 → Set. 빈 ID와 목록 안의 중복을 막는다. */

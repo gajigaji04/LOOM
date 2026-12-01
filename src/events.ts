@@ -13,6 +13,7 @@
  */
 
 import type { Database } from './database.ts'
+import { type Direction, isDirection } from './direction.ts'
 import {
   fail,
   isObject,
@@ -85,6 +86,20 @@ export interface TakeItemCommand {
 }
 
 /**
+ * 맵 이동. 기다리는 명령이다: 실행기는 "옮겨 달라"는 요청을 돌려주고, 전환(페이드)이 끝나면 다음 명령으로 이어간다.
+ * 그래서 이동한 맵에서 같은 이벤트의 대사를 이어서 보여줄 수 있다 (실행기는 맵을 넘어 산다).
+ * facing이 null이면 플레이어의 지금 방향을 유지한다.
+ * 목적지 맵이 선언되었는지는 checkCommandRefs가, 도착 칸이 걸을 수 있는 칸인지는 맵 데이터를 가진 world.ts가 검사한다.
+ */
+export interface TransferCommand {
+  readonly type: 'transfer'
+  readonly map: string
+  readonly x: number
+  readonly y: number
+  readonly facing: Direction | null
+}
+
+/**
  * 조건 분기. then/else는 "안쪽 명령 목록"이다. 실행기는 고른 쪽을 스택에 쌓는다.
  * else가 없으면 null (JSON에서 필드를 뺀다).
  */
@@ -102,6 +117,7 @@ export type Command =
   | SetVariableCommand
   | GiveItemCommand
   | TakeItemCommand
+  | TransferCommand
   | IfCommand
 
 // ---------------------------------------------------------------------------
@@ -147,6 +163,23 @@ function parseCommand(raw: unknown, where: string): Command {
     case 'takeItem':
       // 0개 얻기는 의미가 없고, 음수 얻기는 "잃기"를 다른 명령으로 쓰는 셈이라 막는다. 방향은 명령 이름이 정한다.
       return { type, id: readString(raw, 'id', where), count: readPositiveInt(raw, 'count', where) }
+    case 'transfer': {
+      // facing은 선택. 빠뜨리면 방향 유지 = 화면에서 바로 보이므로 기본값을 둔다 (오브젝트 facing과 같은 규칙)
+      let facing: Direction | null = null
+      if (raw['facing'] !== undefined) {
+        if (!isDirection(raw['facing'])) {
+          fail(where, '"facing"은 "up", "down", "left", "right" 중 하나여야 합니다')
+        }
+        facing = raw['facing']
+      }
+      return {
+        type,
+        map: readString(raw, 'map', where),
+        x: readInteger(raw, 'x', where),
+        y: readInteger(raw, 'y', where),
+        facing,
+      }
+    }
     case 'if':
       return {
         type,
@@ -160,7 +193,7 @@ function parseCommand(raw: unknown, where: string): Command {
       fail(
         where,
         `알 수 없는 명령 type ${JSON.stringify(type)} ` +
-          '(가능: "text", "setSwitch", "setVariable", "giveItem", "takeItem", "if")',
+          '(가능: "text", "setSwitch", "setVariable", "giveItem", "takeItem", "transfer", "if")',
       )
   }
 }
@@ -288,6 +321,12 @@ export function checkCommandRefs(commands: readonly Command[], db: Database, sou
       case 'giveItem':
       case 'takeItem':
         checkItemRef(db, command.id, where)
+        break
+      case 'transfer':
+        // 선언만 본다. 도착 칸이 맵 안이고 걸을 수 있는지는 맵 데이터가 필요하므로 world.ts의 checkWorld가 본다.
+        if (!db.maps.has(command.map)) {
+          fail(where, `맵 "${command.map}"이 data/system.json "maps"에 선언되지 않았습니다`)
+        }
         break
       case 'if':
         checkConditionRefs(command.condition, db, `${where} condition`)
