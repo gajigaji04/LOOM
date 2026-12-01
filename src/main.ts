@@ -42,7 +42,7 @@ import {
   type MapObject,
 } from './mapObjects.ts'
 import { FONT_FAMILY, FONT_PATH } from './pixelText.ts'
-import { drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
+import { drawPlayer, getPixelPosition, placePlayer, updatePlayer } from './player.ts'
 import {
   drawLayer,
   getMapPixelSize,
@@ -52,6 +52,13 @@ import {
   type TileMap,
   type Tileset,
 } from './tilemap.ts'
+import {
+  drawTransition,
+  startTransition,
+  type Transition,
+  transitionAlpha,
+  updateTransition,
+} from './transition.ts'
 import { checkWorld, getMapData, loadWorld } from './world.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
@@ -152,8 +159,33 @@ function createSession(mapId: string): MapSession {
   return { mapId, map, tileset, objects: createMapObjects(map.objects) }
 }
 
-// 시작 순서에서 처음 만들고, 맵 이동(7-2)에서 바꾼다.
+// 시작 순서에서 처음 만들고, 맵 이동(enterMap)에서 바꾼다.
 let session: MapSession
+
+/** 맵 이동의 목적지. 실행기의 transfer 요청에서 만들어져 전환이 끝날 때까지 들고 있는다. */
+interface MapTarget {
+  readonly map: string
+  readonly x: number
+  readonly y: number
+  /** null이면 지금 방향 유지 */
+  readonly facing: Direction | null
+}
+
+/**
+ * 맵을 바꾼다. 전환(페이드)이 화면을 완전히 덮은 순간에 한 번 불린다.
+ *
+ * 바뀌는 것은 세 가지뿐이다: 현재 맵 ID와 플레이어 위치(GameState), 현재 맵 세션.
+ * 대화·실행기는 건드리지 않는다. 실행기는 맵을 넘어 살아서, 이동 뒤에 같은 이벤트의 다음 명령을 이어간다.
+ *
+ * 플레이어를 "놓는" 것은 걸어서 도착하는 것이 아니므로, 도착 칸에 밟기 이벤트가 있어도 실행되지 않는다.
+ * (밟기는 updatePlayer의 도착에서만 판정한다) 출구 칸에 놓여도 다시 이동하는 무한 왕복이 생기지 않는다.
+ */
+function enterMap(target: MapTarget): void {
+  const player = gameState.player
+  gameState.mapId = target.map
+  placePlayer(player, target.x, target.y, target.facing ?? player.facing)
+  session = createSession(target.map)
+}
 
 // 카메라는 세션에 넣지 않는다. 매 프레임 플레이어와 맵 크기에서 다시 계산되는 값이라 맵에 따로 남길 것이 없다.
 const camera = createCamera()
@@ -213,6 +245,24 @@ function getFacingTile(): { x: number; y: number } {
 }
 
 /**
+ * (x, y) 칸에 밟기(touch) 이벤트가 있는가. updatePlayer에 넘기는 "여기서 멈춰라" 판정 함수.
+ * 활성 페이지가 touch이고 명령이 있을 때만 참이다. 문이 잠긴 동안(페이지 0, action)은 밟기 칸이 아니다.
+ */
+function hasTouchEventAt(tileX: number, tileY: number): boolean {
+  const found = findObjectAt(session.objects, tileX, tileY, isConditionMet)
+  return found !== undefined && found.page.trigger === 'touch' && found.page.commands !== null
+}
+
+/** 플레이어가 서 있는 칸의 밟기 이벤트를 시작한다. updatePlayer가 "멈췄다"고 알려준 프레임에 부른다. */
+function startTouchEvent(): void {
+  const { tileX, tileY } = gameState.player
+  const found = findObjectAt(session.objects, tileX, tileY, isConditionMet)
+  if (found && found.page.trigger === 'touch' && found.page.commands) {
+    interpreter = startInterpreter(found.page.commands)
+  }
+}
+
+/**
  * 확인 키가 "이번 프레임에 방금" 눌렸는가.
  *
  * isHeld가 아니라 isPressed를 쓴다. isHeld면 키를 누르고 있는 동안 매 프레임 조사가 반복된다
@@ -241,22 +291,22 @@ function tryInteract(): boolean {
   const front = getFacingTile()
   // 활성 페이지가 없는 오브젝트는 찾아지지 않는다 (없는 것으로 친다).
   const target = findObjectAt(session.objects, front.x, front.y, isConditionMet)
-  if (!target) return false
+  // 조사로 반응하는 것은 "action 페이지 + 명령 있음"뿐이다 (7-2).
+  // 명령 없는 페이지(열린 문)나 밟기 페이지(출구)는 조사해도 반응하지 않는다. 돌아보지도, 그 프레임 이동을 막지도 않는다.
+  if (!target || target.page.trigger !== 'action' || !target.page.commands) return false
 
   // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
   // color 오브젝트(표지판)도 facing 값은 바뀌지만, 그리기가 방향을 쓰지 않으므로 겉모습은 그대로다.
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
   target.object.facing = oppositeDirection(player.facing)
 
-  // 활성 페이지에 명령이 있으면 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
+  // 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
   // 여기서 바로 실행하지 않는 이유: 명령을 실행하는 곳을 update 분기 한 곳으로 모으기 위해서다.
   // (조사 프레임과 첫 대사 사이에 한 프레임이 생기지만, 16ms라 눈에 보이지 않는다)
   //
   // 실행기는 "지금 페이지의 명령 목록"을 받아 끝까지 실행한다. 실행 도중 스위치가 바뀌어
   // 페이지가 넘어가도(상자가 열린 모습으로 바뀌어도) 이미 시작한 명령은 그대로 이어진다.
-  if (target.page.commands) {
-    interpreter = startInterpreter(target.page.commands)
-  }
+  interpreter = startInterpreter(target.page.commands)
 
   lastInteraction = { id: target.object.def.id, count: (lastInteraction?.count ?? 0) + 1 }
   return true
@@ -268,6 +318,9 @@ let dialogue: Dialogue | null = null
 // 지금 실행 중인 이벤트. 없으면 null. "실행 중"도 플래그가 아니라 객체가 있는지로 표현한다 (dialogue와 같은 규칙).
 // 실행기가 대사를 요청하면 dialogue와 interpreter가 동시에 있다. 이때는 대화가 우선한다 (update 분기 순서).
 let interpreter: Interpreter | null = null
+
+// 맵 전환(페이드) 중이면 그 전환. 없으면 null. 전환 중에는 아무도 입력을 받지 않는다 (update 분기 맨 앞).
+let transition: Transition<MapTarget> | null = null
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -317,7 +370,18 @@ function update(dt: number): void {
   // 6-2부터 분기가 셋이다: 대화 중 → 대화 / 이벤트 실행 중 → 실행기 / 그 외 → 조사, 이동.
   // 순서가 곧 우선순위다. 실행기가 대사를 요청해서 대화가 열리면, 대화가 닫힐 때까지 실행기는 불리지 않는다(= 기다림).
   // 실행기를 위해 "대화 중이면 기다려라" 같은 검사를 따로 둘 필요가 없다. 분기 순서가 그 일을 한다.
-  if (dialogue) {
+  //
+  // 7-2부터 맨 앞에 "전환 중"이 붙는다. 전환은 화면 전체를 덮는 연출이라 그동안 대화·실행기·이동 모두 멈춘다.
+  // 실행기가 transfer를 요청하면 transition과 interpreter가 동시에 있고, 전환이 끝나면 실행기가 다음 명령을 이어간다.
+  if (transition) {
+    const result = updateTransition(transition, dt)
+    if (result === 'swap') {
+      // 화면이 완전히 검은 순간에 맵을 바꾼다. 바뀌는 장면이 플레이어 눈에 보이지 않는다.
+      enterMap(transition.target)
+    } else if (result === 'done') {
+      transition = null
+    }
+  } else if (dialogue) {
     // 비트음 판정용으로 update "전"의 위치를 기억한다. 소리는 부수 효과라 render가 아니라 update에서 낸다.
     const beforePage = dialogue.pageIndex
     const beforeCount = visibleCharCount(dialogue)
@@ -345,6 +409,15 @@ function update(dt: number): void {
         case 'text':
           dialogue = openDialogue(result.pages)
           break
+        case 'transfer':
+          // 맵 이동도 요청이다. 전환을 시작하면 다음 프레임부터 "전환 중" 분기가 잡는다 (= 실행기는 기다린다).
+          transition = startTransition({
+            map: result.map,
+            x: result.x,
+            y: result.y,
+            facing: result.facing,
+          })
+          break
       }
     }
   } else {
@@ -353,7 +426,16 @@ function update(dt: number): void {
     // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
     const interacted = tryInteract()
     if (!interacted) {
-      updatePlayer(gameState.player, dt, readDirection(), canEnter)
+      // 밟기 이벤트 칸에 걸어서 도착하면 updatePlayer가 그 칸에서 멈추고 true를 돌려준다.
+      // 이벤트는 실행기를 만들기만 하고, 다음 프레임부터 실행된다 (조사와 같은 규칙).
+      const stopped = updatePlayer(
+        gameState.player,
+        dt,
+        readDirection(),
+        canEnter,
+        hasTouchEventAt,
+      )
+      if (stopped) startTouchEvent()
     }
   }
 
@@ -425,6 +507,11 @@ function render(): void {
     drawDialogue(ctx, dialogue)
   }
 
+  // 전환 페이드는 맨 마지막. 대화창까지 함께 덮는다 (이동 직후 대사가 있으면 밝아지면서 함께 보인다).
+  if (transition) {
+    drawTransition(ctx, transition, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
+
   const facing = getFacingTile()
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
@@ -438,6 +525,7 @@ function render(): void {
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
     `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
     `실행기 ${interpreter ? describeInterpreter(interpreter) : '없음'}`,
+    `전환 ${transition ? `→ ${transition.target.map} (${transition.target.x}, ${transition.target.y}) ${transition.swapped ? '들어오기' : '나가기'} ${transitionAlpha(transition).toFixed(2)}` : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
@@ -464,7 +552,7 @@ function describeObject(tileX: number, tileY: number): string {
   const found = findObjectAt(session.objects, tileX, tileY, isConditionMet)
   if (!found) return '없음'
   const { object, page, pageIndex } = found
-  return `${object.def.id} 페이지 ${pageIndex}/${object.def.pages.length} ${page.solid ? 'solid' : '통과'} (${object.tileX}, ${object.tileY}) ${object.facing}`
+  return `${object.def.id} 페이지 ${pageIndex}/${object.def.pages.length} ${page.trigger} ${page.solid ? 'solid' : '통과'} (${object.tileX}, ${object.tileY}) ${object.facing}`
 }
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */

@@ -1,6 +1,6 @@
 {
-  "switches": ["chest_opened", "door_open"],
+  "switches": ["chest_opened", "door_open", "garden_visited"],
   "variables": ["talk_count"],
-  "maps": ["field"],
+  "maps": ["field", "garden"],
   "start": { "map": "field", "x": 9, "y": 7, "facing": "down" }
 }

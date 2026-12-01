@@ -75,18 +75,30 @@ export function checkWorld(world: World, db: Database): void {
         checkCommandRefs(page.commands, db, source)
         forEachCommand(page.commands, 'commands', (command, path) => {
           if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
+          // 맵 선언 여부는 checkCommandRefs가 이미 봤다. 여기서는 도착 칸을 본다 (맵 데이터가 있어야 알 수 있다).
+          if (command.type === 'transfer') {
+            checkWalkable(world, command.map, command.x, command.y, `${source} ${path}`)
+          }
         })
       })
     }
   }
 
   const { start } = db
-  const { map, tileset } = getMapData(world, start.map)
-  // 벽 속이나 맵 밖에서 시작하면 움직일 수 없다. 오브젝트 위인지는 보지 않는다 (오브젝트는 페이지에 따라 바뀐다).
-  if (!isPassable(map, tileset, start.x, start.y)) {
+  checkWalkable(world, start.map, start.x, start.y, 'data/system.json "start"')
+}
+
+/**
+ * 플레이어를 "놓는" 칸(시작 위치, 맵 이동 도착 칸)이 맵 안이고 걸을 수 있는 타일인가.
+ * 벽 속이나 맵 밖에 놓이면 움직일 수 없다.
+ * 오브젝트가 있는지는 보지 않는다. 오브젝트는 페이지에 따라 생기고 사라지므로 시작할 때 판단할 수 없다.
+ */
+function checkWalkable(world: World, mapId: string, x: number, y: number, where: string): void {
+  const { map, tileset } = getMapData(world, mapId)
+  if (!isPassable(map, tileset, x, y)) {
     fail(
-      'data/system.json "start"',
-      `(${start.x}, ${start.y})는 맵 "${start.map}"에서 걸을 수 있는 칸이 아닙니다 (맵 밖이거나 통행 불가 타일)`,
+      where,
+      `(${x}, ${y})는 맵 "${mapId}"에서 걸을 수 있는 칸이 아닙니다 (맵 밖이거나 통행 불가 타일)`,
     )
   }
 }

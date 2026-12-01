@@ -47,12 +47,14 @@
 - [x] 검증: 빌드, Node(start 검증 오류, 새 게임 상태), 헤드리스 Chrome(시작 화면과 콘솔 에러 없음)
 
 ### 7-2. 맵 이동
-- [ ] `transfer` 명령(대기)과 참조 검사(맵 선언, 도착 칸 범위·통행)
-- [ ] 페이지 `trigger`, 조사 조건 변경, `touch` + `solid` 검증
-- [ ] `updatePlayer`의 `stopsAt`과 도착 결과, 밟기 판정
-- [ ] 전환 상태·페이드, `enterMap`
-- [ ] `field.json` 건물·문, `garden.json`, `system.json` maps
-- [ ] 검증: Node(검증 오류, 트리거, 무한 왕복 없음), 브라우저(왕복, 걷던 중 출구에서 멈춤, 페이드 중 입력 잠금)
+- [x] `transfer` 명령(대기)과 참조 검사(맵 선언, 도착 칸 범위·통행)
+- [x] 페이지 `trigger`, 조사 조건 변경, `touch` + `solid` 검증
+- [x] `updatePlayer`의 `stopsAt`과 도착 결과, 밟기 판정
+- [x] 전환 상태·페이드, `enterMap`
+- [x] `field.json` 건물·문, `garden.json`, `system.json` maps
+- [x] 검증: Node(검증 오류, 트리거, 무한 왕복 없음), 헤드리스 Chrome e2e 11개(퍼즐 → 정원 왕복, 첫 방문 대사 1회, 꾹 눌러 걷다 출구에서 이동, 콘솔 에러 없음)
+
+**발견 (미결정):** 전환이 끝난 뒤에도 방향키를 누르고 있으면, 도착하자마자 그 방향으로 걸어 다시 밟기 칸에 들어간다(정원 출구에서 ↓를 계속 누르면 들판 문 앞에 놓인 뒤 바로 문으로 들어가 정원으로 돌아감). 무한 반복은 아니고 키를 떼면 멈춘다. 후보: 전환을 넘어 눌려 있던 방향은 한 번 뗄 때까지 무시.
 
 ### 7-3. 최소 메뉴
 - [ ] `uiWindow.ts`, `menu.ts`, 취소 키, `setSoundEnabled`, update 분기

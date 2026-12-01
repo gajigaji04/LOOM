@@ -82,26 +82,34 @@ export function getPixelPosition(player: Player): { x: number; y: number } {
 /**
  * 플레이어 상태를 dt만큼 진행한다.
  *
- * @param wanted  이번 프레임에 입력된 방향 (없으면 null)
+ * @param wanted   이번 프레임에 입력된 방향 (없으면 null)
  * @param canEnter 그 칸에 들어갈 수 있는지 알려주는 함수
+ * @param stopsAt  도착한 칸에서 멈춰야 하는지 알려주는 함수 (밟기 이벤트가 있는 칸)
+ * @returns 이번 프레임에 "stopsAt이 참인 칸에 도착해서 멈췄다"면 true. 부르는 쪽이 그 칸의 이벤트를 실행한다.
  *
  * 상태는 두 가지뿐이다: 멈춤(idle) / 이동 중(moving).
  *  - 이동 중에는 입력을 받지 않는다. 칸 중간에서 방향을 바꿀 수 없다.
  *  - 이동이 끝나는 프레임에 방향키가 눌려 있으면 "남은 시간"을 이어서 다음 칸 이동을 시작한다.
+ *  - 단, 도착한 칸에서 멈춰야 하면(stopsAt) 이어 걷지 않는다 (7-2).
+ *
+ * 왜 멈춰야 하는가: 이어 걸으면 같은 프레임에 논리 위치가 이미 "다음 칸"으로 바뀐다.
+ * 그러면 출구 칸에 도착했다는 사실을 부르는 쪽이 알아챘을 때 플레이어는 출구를 지나쳐 있다.
+ * player는 그 칸에 무엇이 있는지 모른다. canEnter처럼 판정 함수만 받는다.
  */
 export function updatePlayer(
   player: Player,
   dt: number,
   wanted: Direction | null,
   canEnter: (tileX: number, tileY: number) => boolean,
-): void {
+  stopsAt: (tileX: number, tileY: number) => boolean,
+): boolean {
   // 이번 프레임에 쓸 수 있는 시간. 이동을 마치고 남은 시간은 다음 이동에 넘긴다.
   let remaining = dt
 
   if (player.moving) {
     player.progress += remaining / MOVE_SECONDS_PER_TILE
     if (player.progress < 1) {
-      return
+      return false
     }
 
     // 도착. 1을 넘긴 만큼은 "이미 흘렀지만 아직 쓰지 않은 시간"이다.
@@ -111,10 +119,15 @@ export function updatePlayer(
     player.progress = 0
     player.fromTileX = player.tileX
     player.fromTileY = player.tileY
+
+    // 밟기 이벤트 칸이면 여기서 멈춘다. 남은 시간은 버린다 (곧 이벤트나 맵 이동이 시작되므로 이어 쓸 이동이 없다).
+    if (stopsAt(player.tileX, player.tileY)) {
+      return true
+    }
   }
 
   if (wanted === null) {
-    return
+    return false
   }
 
   // 막혀 있어도 방향은 바꾼다. (벽을 향해 키를 누르면 벽 쪽을 바라본다)
@@ -124,7 +137,7 @@ export function updatePlayer(
   const targetX = player.tileX + dx
   const targetY = player.tileY + dy
   if (!canEnter(targetX, targetY)) {
-    return
+    return false
   }
 
   // 이동 시작: 논리 위치를 즉시 도착 칸으로 (칸 예약)
@@ -135,6 +148,7 @@ export function updatePlayer(
   player.moving = true
   player.progress = remaining / MOVE_SECONDS_PER_TILE
   player.stepCount++
+  return false
 }
 
 // ---------------------------------------------------------------------------

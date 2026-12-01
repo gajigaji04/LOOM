@@ -65,9 +65,17 @@ export interface ObjectPage {
   readonly appearance: Appearance | null
   /** 이 칸을 막는가 */
   readonly solid: boolean
-  /** 조사하면 실행할 명령 목록. null이면 조사해도 돌아보기만 한다. */
+  /**
+   * 명령이 언제 실행되는가.
+   *  - action: 앞에서 확인 키로 조사했을 때 (NPC, 표지판, 상자)
+   *  - touch:  플레이어가 걸어서 이 칸에 "도착"했을 때 (출입구, 함정). 그래서 solid일 수 없다.
+   */
+  readonly trigger: Trigger
+  /** 실행할 명령 목록. null이면 아무 반응이 없다 (조사해도 돌아보지 않는다). */
   readonly commands: readonly Command[] | null
 }
+
+export type Trigger = 'action' | 'touch'
 
 /** 오브젝트 정의 (맵 JSON, 읽기 전용) */
 export interface MapObjectDef {
@@ -114,7 +122,15 @@ export type SpriteSheets = ReadonlyMap<string, HTMLImageElement>
  * 6-5 이전에는 오브젝트에 직접 있었고, 지금은 페이지 안으로 옮겨 간 필드.
  * 오브젝트에 남아 있으면 에러로 알린다. 그냥 두면 "solid": true를 적었는데 통과되는 조용한 버그가 된다.
  */
-const PAGE_ONLY_FIELDS = ['condition', 'sprite', 'color', 'solid', 'commands', 'message'] as const
+const PAGE_ONLY_FIELDS = [
+  'condition',
+  'sprite',
+  'color',
+  'solid',
+  'trigger',
+  'commands',
+  'message',
+] as const
 
 /**
  * 맵 JSON의 "objects" 배열을 검증해 정의 목록을 만든다.
@@ -194,14 +210,23 @@ function parsePages(raw: unknown, where: string): ObjectPage[] {
   return raw.map((item: unknown, index) => {
     const pageWhere = `${where} pages[${index}]`
     if (!isObject(item)) fail(pageWhere, '페이지는 객체여야 합니다')
+
+    // solid는 페이지마다 필수다. 빠뜨렸을 때 "NPC를 통과하는" 버그는 조용히 생긴다.
+    const solid = readBoolean(item, 'solid', pageWhere)
+    const trigger = readTrigger(item, pageWhere)
+    // 밟기는 "그 칸에 도착했을 때"다. solid면 들어갈 수 없으므로 영원히 실행되지 않는다. 조용히 두지 않고 막는다.
+    if (trigger === 'touch' && solid) {
+      fail(pageWhere, '"trigger": "touch"인 페이지는 밟을 수 있어야 합니다 ("solid": false)')
+    }
+
     return {
       condition:
         item['condition'] === undefined
           ? null
           : parseCondition(item['condition'], `${pageWhere} condition`),
       appearance: readAppearance(item, pageWhere),
-      // solid는 페이지마다 필수다. 빠뜨렸을 때 "NPC를 통과하는" 버그는 조용히 생긴다.
-      solid: readBoolean(item, 'solid', pageWhere),
+      solid,
+      trigger,
       // commands는 선택이다. 빠뜨리면 "조사해도 반응이 없다"는 것이 화면에서 바로 보인다.
       commands:
         item['commands'] === undefined
@@ -209,6 +234,20 @@ function parsePages(raw: unknown, where: string): ObjectPage[] {
           : parseCommands(item['commands'], `${pageWhere} commands`),
     }
   })
+}
+
+/**
+ * "trigger": "action" | "touch". 없으면 action.
+ * 기본값을 두는 이유: 빠뜨려도 "밟았는데 반응이 없다"가 화면에서 바로 보여 조용한 버그가 아니다 (facing과 같은 규칙).
+ * 오브젝트 대부분(NPC, 표지판, 상자)이 action이라 매번 적지 않아도 된다.
+ */
+function readTrigger(item: JsonObject, where: string): Trigger {
+  const value = item['trigger']
+  if (value === undefined) return 'action'
+  if (value !== 'action' && value !== 'touch') {
+    fail(where, '"trigger"는 "action" 또는 "touch"여야 합니다')
+  }
+  return value
 }
 
 /**
