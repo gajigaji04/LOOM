@@ -62,6 +62,33 @@ export function openDialogue(pages: readonly string[]): Dialogue {
   return { pages, pageIndex: 0, elapsed: 0 }
 }
 
+/**
+ * 대화를 dt만큼 진행한다. 대화가 끝났으면 'closed'를 돌려준다.
+ *
+ * 닫는 일(dialogue = null)은 이 함수가 하지 않고 부르는 쪽(main.ts)에 결과로 알린다.
+ * 이 모듈은 "대화가 어디에 저장되어 있는지"를 모르기 때문이다 (지금은 main.ts의 변수, Phase 7에서는 GameState).
+ *
+ * @param confirmPressed 확인 키가 "이번 프레임에 방금" 눌렸는가. 입력 모듈은 모르고 결과만 받는다.
+ */
+export function updateDialogue(
+  dialogue: Dialogue,
+  dt: number,
+  confirmPressed: boolean,
+): 'open' | 'closed' {
+  dialogue.elapsed += dt
+
+  if (!confirmPressed) return 'open'
+
+  // 5-4에서 여기에 "글자가 아직 다 나오지 않았으면 → 전부 보여주기만 하고 넘기지 않음"이 들어간다.
+
+  if (dialogue.pageIndex < dialogue.pages.length - 1) {
+    dialogue.pageIndex++
+    dialogue.elapsed = 0 // 페이지마다 처음부터 (타자기 효과의 기준 시간)
+    return 'open'
+  }
+  return 'closed'
+}
+
 // ---------------------------------------------------------------------------
 // 검증: 대사가 창에 들어가는가
 // ---------------------------------------------------------------------------

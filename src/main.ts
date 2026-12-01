@@ -12,7 +12,13 @@ import {
 } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-import { checkPagesFit, type Dialogue, drawDialogue, openDialogue } from './dialogue.ts'
+import {
+  checkPagesFit,
+  type Dialogue,
+  drawDialogue,
+  openDialogue,
+  updateDialogue,
+} from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
   createMapObjects,
@@ -187,7 +193,8 @@ function tryInteract(): boolean {
   target.facing = oppositeDirection(player.facing)
 
   // 대사가 있으면 대화창을 연다. 대사 데이터(def.message)는 참조만 하고, 진행 상태는 Dialogue에 둔다.
-  // [5-2 시점] 아직 넘기기, 닫기, 입력 잠금이 없다. 창은 열린 채로 남고 플레이어도 움직일 수 있다 (5-3에서 처리).
+  // 대화가 열리면 다음 프레임부터 update가 대화 쪽으로 분기한다 (입력 잠금).
+  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 대화가 시작되는 일은 없다.
   if (target.def.message) {
     dialogue = openDialogue(target.def.message)
   }
@@ -210,13 +217,29 @@ function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
-  // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
-  // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
-  // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
-  // Phase 5의 "대화 중 입력 잠금"이 이 구조를 확장한 것이 된다.
-  const interacted = tryInteract()
-  if (!interacted) {
-    updatePlayer(player, dt, readDirection(), canEnter)
+  // ── 입력 잠금: 이번 프레임의 입력을 "누가" 가져갈지 여기서 한 번만 정한다 ──
+  //
+  // 대화 중이면 대화만 입력을 받는다. 조사와 이동은 실행조차 하지 않는다.
+  // 시스템마다 "대화 중이 아니면" 검사를 붙이는 방식은 새 시스템을 더할 때마다 하나씩 빠뜨리게 된다.
+  //
+  // 이 분기 하나로 "같은 확인 키가 두 번 쓰이는" 버그도 막힌다.
+  //  - 대화를 여는 Z: 필드 쪽에서 처리된다. 대화 쪽은 다음 프레임부터 돌고, 그때는 isPressed가 이미 비워져 있다.
+  //    → 여는 Z가 첫 페이지를 넘기지 않는다.
+  //  - 대화를 닫는 Z: 대화 쪽에서 처리되고, 같은 프레임에 조사는 실행되지 않는다.
+  //    → 닫자마자 같은 NPC에게 다시 말을 거는 일이 없다. 닫는 프레임에는 이동도 하지 않는다.
+  //    (방향키를 계속 누르고 있으면 다음 프레임부터 걷는다)
+  if (dialogue) {
+    if (updateDialogue(dialogue, dt, isConfirmPressed()) === 'closed') {
+      dialogue = null
+    }
+  } else {
+    // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
+    // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
+    // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
+    const interacted = tryInteract()
+    if (!interacted) {
+      updatePlayer(player, dt, readDirection(), canEnter)
+    }
   }
 
   // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.

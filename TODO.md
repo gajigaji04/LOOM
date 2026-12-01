@@ -56,18 +56,21 @@
 - 한글 1자 12px → 대화창 글자 영역 288px에 24자
 - [ ] `npm run build`
 
-### 5-2. 대화창 그리기 (넘기기, 닫기, 입력 잠금 없음 — 창이 열린 채 남는 것이 정상)
+### 5-2. 대화창 그리기 — `c8b2e73`
 - [x] `pixelText.ts`: A'안 한 줄 그리기(`drawLine`, 줄 이미지 캐시), 폭 재기(`measureLine`), 폰트 상수
 - [x] `dialogue.ts`: `Dialogue`(`pages`, `pageIndex`, `elapsed`), `openDialogue`, `checkPagesFit`(3줄, 288px = 한글 24자), `drawDialogue`
 - [x] `mapObjects.ts`: `message` 선택 필드, JSON 모양 검증 (비어 있지 않은 문자열 배열)
 - [x] `main.ts`: 폰트 로드 뒤 대사 폭 검증, 조사 → 대화 열기, 화면 고정 UI 자리에 그리기, 디버그 `대화 n/m 페이지`, `START_MAP` 상수
 - [x] `field.json`: 표지판 1페이지 2줄, villager 3페이지(1~3줄), traveler 2페이지
 - [x] 검증: 빌드, CDP로 키 입력해 villager / 표지판 대화창 캡처, 폭 검증(24자 통과, 25자 실패), 줄 수 검증, `message` 모양 검증 6종
-- [ ] 브라우저 확인
+- [x] 브라우저 확인
 
 ### 5-3. 입력 잠금과 흐름
-- [ ] update 맨 앞 분기: 대화 중 → `updateDialogue`, 아니면 → 조사 / 이동
-- [ ] 조사 → 대화 열기, 확인 키로 다음 페이지와 닫기, 디버그에 대화 상태
+- [x] `dialogue.ts`: `updateDialogue(dialogue, dt, confirmPressed)` → `'open' | 'closed'`. 넘기면 `elapsed` 초기화. 닫기(`dialogue = null`)는 `main.ts`가 결과를 보고 한다
+- [x] `main.ts` update 맨 앞 분기: 대화 중 → `updateDialogue`만, 아니면 → 조사 / 이동
+- [x] 같은 확인 키가 두 번 쓰이지 않음: 여는 Z는 첫 페이지를 넘기지 않고, 닫는 Z는 다시 말을 걸지 않음. 닫는 프레임에는 이동하지 않음
+- [x] 검증: CDP 시나리오 — 대화 중 방향키 무시, Z로 1 → 2 → 3페이지 → 닫힘, 닫은 뒤 재오픈 없음(조사 횟수 그대로), 다시 Z로 재대화, 방향키를 누른 채 닫으면 이후 걷기
+- [ ] 브라우저 확인
 
 ### 5-4. 타자기 효과
 - [ ] 보이는 글자 수를 `elapsed`에서 계산, 확인 키로 전체 보기, ▼ 넘김 표시
