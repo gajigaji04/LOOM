@@ -1,12 +1,9 @@
 import { loadImage } from './assets.ts'
+import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import { initDebug, recordFrame, showDebug } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-
-// 게임 내부 해상도. 모든 게임 로직과 그리기는 이 좌표계만 사용한다.
-const SCREEN_WIDTH = 320
-const SCREEN_HEIGHT = 240
-const TILE_SIZE = 16
+import { drawLayer, getMapPixelSize, loadMap } from './tilemap.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
 // 함수 안에서 한 번 확인하고 null이 아닌 타입으로 돌려주면, 이후 코드는 null 검사가 필요 없다.
@@ -68,36 +65,6 @@ function fitCanvas(canvas: HTMLCanvasElement): number {
   return scale
 }
 
-function drawTestPattern(ctx: CanvasRenderingContext2D): void {
-  // 1) 배경 전체
-  ctx.fillStyle = '#1a1c2c'
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-
-  // 2) 16×16 체크무늬 격자 (타일 좌표 → 픽셀 좌표 변환의 예행연습)
-  const cols = SCREEN_WIDTH / TILE_SIZE // 20
-  const rows = SCREEN_HEIGHT / TILE_SIZE // 15
-
-  for (let tileY = 0; tileY < rows; tileY++) {
-    for (let tileX = 0; tileX < cols; tileX++) {
-      ctx.fillStyle = (tileX + tileY) % 2 === 0 ? '#333c57' : '#29366f'
-      ctx.fillRect(tileX * TILE_SIZE, tileY * TILE_SIZE, TILE_SIZE, TILE_SIZE)
-    }
-  }
-
-  // 3) 네 모서리 표시 (잘리지 않고 화면 끝에 붙어 있어야 한다)
-  const right = SCREEN_WIDTH - TILE_SIZE
-  const bottom = SCREEN_HEIGHT - TILE_SIZE
-
-  ctx.fillStyle = '#b13e53' // 왼쪽 위: 빨강
-  ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE)
-  ctx.fillStyle = '#38b764' // 오른쪽 위: 초록
-  ctx.fillRect(right, 0, TILE_SIZE, TILE_SIZE)
-  ctx.fillStyle = '#ffcd75' // 왼쪽 아래: 노랑
-  ctx.fillRect(0, bottom, TILE_SIZE, TILE_SIZE)
-  ctx.fillStyle = '#41a6f6' // 오른쪽 아래: 파랑
-  ctx.fillRect(right, bottom, TILE_SIZE, TILE_SIZE)
-}
-
 // 현재 배율. 디버그 표시용.
 let currentScale = 1
 
@@ -110,6 +77,8 @@ onResize()
 
 // ---------------------------------------------------------------------------
 // 데모: 방향키로 움직이고 Z키로 색이 바뀌는 사각형 (Phase 3에서 Player로 대체된다)
+// box의 x, y는 이제 "화면 좌표"가 아니라 "월드 좌표"(맵 왼쪽 위 기준 픽셀)다.
+// 카메라가 없는 지금은 두 좌표가 같지만, 다음 단계에서 달라진다.
 // ---------------------------------------------------------------------------
 
 const BOX_COLORS = ['#f4f4f4', '#ef7d57', '#a7f070', '#73eff7']
@@ -141,9 +110,10 @@ function update(dt: number): void {
   box.x += dx * box.speed * dt
   box.y += dy * box.speed * dt
 
-  // 화면 밖으로 나가지 않게 제한
-  box.x = Math.min(Math.max(box.x, 0), SCREEN_WIDTH - TILE_SIZE)
-  box.y = Math.min(Math.max(box.y, 0), SCREEN_HEIGHT - TILE_SIZE)
+  // 화면이 아니라 "맵" 밖으로 나가지 않게 제한한다.
+  const world = getMapPixelSize(map)
+  box.x = Math.min(Math.max(box.x, 0), world.width - TILE_SIZE)
+  box.y = Math.min(Math.max(box.y, 0), world.height - TILE_SIZE)
 
   // "방금 누름" → 누를 때마다 한 번만
   if (isPressed('KeyZ')) {
@@ -157,19 +127,28 @@ function update(dt: number): void {
 // render: 상태를 읽어서 그리기만 한다. 상태를 바꾸지 않는다.
 // Canvas는 이전에 그린 것을 "물체"로 기억하지 않으므로 매 프레임 화면 전체를 처음부터 다시 그린다.
 function render(): void {
-  drawTestPattern(ctx)
+  // 맵이 없는 영역의 배경
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+
+  // 그리는 순서 = 겹치는 순서. 먼저 그린 것이 아래에 깔린다.
+  drawLayer(ctx, map, map.lower, tileset)
+
+  // 맵 위의 물체 (월드 타일 (3, 3) 위치)
+  ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
 
   // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
   ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
 
-  // 이미지: 원래 크기(16×16)와 캔버스 안에서 3배 확대(48×48)
-  ctx.drawImage(testImage, 2 * TILE_SIZE, 2 * TILE_SIZE)
-  ctx.drawImage(testImage, 4 * TILE_SIZE, 2 * TILE_SIZE, TILE_SIZE * 3, TILE_SIZE * 3)
+  // box가 서 있는 칸 = 중심점이 들어 있는 칸 (월드 픽셀 → 타일 좌표)
+  const boxTileX = Math.floor((box.x + TILE_SIZE / 2) / TILE_SIZE)
+  const boxTileY = Math.floor((box.y + TILE_SIZE / 2) / TILE_SIZE)
 
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
-    `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)}`,
+    `map ${map.name} (${map.width}×${map.height})`,
+    `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)} → 타일 (${boxTileX}, ${boxTileY})`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
   ])
 }
@@ -178,10 +157,12 @@ function render(): void {
 // 시작 순서: 에셋 로드 → (완료 후) 입력과 루프 시작
 // ---------------------------------------------------------------------------
 
-// 최상위 await: 이미지가 도착할 때까지 아래 코드는 실행되지 않는다.
-// 로드에 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일 경로가 찍힌다.
-// 에셋이 여러 개가 되면 Promise.all로 동시에 요청한다 (하나씩 await하면 순서대로 기다리느라 느리다).
-const testImage = await loadImage('assets/test.png')
+// 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
+// 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
+const [testImage, { map, tileset }] = await Promise.all([
+  loadImage('assets/test.png'),
+  loadMap('field'),
+])
 
 initDebug()
 initInput()
