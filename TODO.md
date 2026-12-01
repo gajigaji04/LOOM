@@ -61,11 +61,14 @@ main.ts            → 전부
 - [x] ⑦ `field.json`: 표지판 (3, 3) color, NPC (12, 8) down, NPC (5, 11) right
 - [x] ⑧ `main.ts`: 시작 순서에 스프라이트 로딩, 런타임 오브젝트 생성, 그리기 순서 lower → 오브젝트 → 플레이어 → upper
 - [x] ⑨ `testImage` 코드와 `public/assets/test.png` 삭제, `CLAUDE.md` 구조 설명과 `assets.ts` 주석 예시 경로 수정
-- [ ] 검증: 단계마다 `npm run build`, 브라우저 확인, `field.json`을 일부러 망가뜨려 검증 에러 메시지 확인 후 원복
+- [x] 검증: 단계마다 `npm run build`, 브라우저 확인, 검증 에러 9종은 Node에서 `parseObjects`에 직접 넣어 확인 — `7906bee`
 
 ### 4-2. 오브젝트 충돌
-- [ ] `canEnter`에 solid 오브젝트 검사 추가
-- [ ] F2 격자에 오브젝트 칸 표시, 디버그 앞 칸 정보에 오브젝트 추가
+- [x] `mapObjects.ts`: `findObjectAt`, `isBlockedByObject` (런타임 위치 기준 선형 탐색)
+- [x] `main.ts`: `getBlockReason`(타일 → 오브젝트 순) 하나로 `canEnter`와 디버그 표시가 같은 판정을 씀. `player.ts`는 변경 없음
+- [x] F2 격자: 막힌 이유별 색 (빨강 = 타일, 보라 = solid 오브젝트)
+- [x] 디버그 앞 칸: 막힌 이유, 오브젝트 id / solid / 런타임 위치와 방향
+- [ ] 브라우저 확인
 
 ### 4-3. 상호작용
 - [ ] 확인 키(`isConfirmPressed`, `main.ts`), 앞 칸 대상 찾기

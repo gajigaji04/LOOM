@@ -62,6 +62,17 @@ export function showDebug(lines: string[]): void {
 
 let gridVisible = false
 
+/**
+ * 칸이 막힌 이유. 격자에서 색을 나눠 보여주기 위한 값이다.
+ * debug는 맵도 오브젝트도 모른다. "무엇이 막는지"는 main.ts가 판정해서 이 값으로 알려준다.
+ */
+export type BlockReason = 'tile' | 'object'
+
+const BLOCK_COLORS: Record<BlockReason, string> = {
+  tile: 'rgba(255, 0, 0, 0.35)', // 빨강: 통행 불가 타일
+  object: 'rgba(160, 80, 255, 0.45)', // 보라: solid 오브젝트
+}
+
 export function toggleGrid(): void {
   gridVisible = !gridVisible
 }
@@ -85,7 +96,7 @@ export function drawGrid(
   mapPixelHeight: number,
   highlightTileX: number,
   highlightTileY: number,
-  isBlocked: (tileX: number, tileY: number) => boolean,
+  getBlockReason: (tileX: number, tileY: number) => BlockReason | null,
 ): void {
   if (!gridVisible) return
 
@@ -95,16 +106,17 @@ export function drawGrid(
   const right = Math.min(mapPixelWidth, view.x + SCREEN_WIDTH)
   const bottom = Math.min(mapPixelHeight, view.y + SCREEN_HEIGHT)
 
-  // 통행 불가 칸을 반투명 빨강으로 덮는다. "어디가 막혀 있는지"를 데이터 그대로 보여준다.
-  // debug는 맵을 모르므로 판정 함수를 받아서 쓴다.
-  ctx.fillStyle = 'rgba(255, 0, 0, 0.35)'
+  // 막힌 칸을 이유별 색으로 덮는다. "어디가 왜 막혀 있는지"를 데이터 그대로 보여준다.
+  // debug는 맵을 모르므로 판정 함수를 받아서 쓴다. (실제 충돌 판정과 같은 함수라 표시와 동작이 어긋나지 않는다)
   const startTileX = Math.floor(left / TILE_SIZE)
   const startTileY = Math.floor(top / TILE_SIZE)
   const endTileX = Math.ceil(right / TILE_SIZE)
   const endTileY = Math.ceil(bottom / TILE_SIZE)
   for (let ty = startTileY; ty < endTileY; ty++) {
     for (let tx = startTileX; tx < endTileX; tx++) {
-      if (isBlocked(tx, ty)) {
+      const reason = getBlockReason(tx, ty)
+      if (reason !== null) {
+        ctx.fillStyle = BLOCK_COLORS[reason]
         ctx.fillRect(tx * TILE_SIZE, ty * TILE_SIZE, TILE_SIZE, TILE_SIZE)
       }
     }

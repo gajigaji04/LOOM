@@ -187,6 +187,40 @@ export async function loadObjectSprites(defs: readonly MapObjectDef[]): Promise<
 }
 
 // ---------------------------------------------------------------------------
+// 칸 검색 (충돌, 조사)
+// ---------------------------------------------------------------------------
+
+/**
+ * (x, y) 칸에 있는 오브젝트. 없으면 undefined.
+ *
+ * 배열을 처음부터 훑는 선형 탐색이다. 맵당 오브젝트가 수십 개라 매 프레임 몇 번 불러도 비용이 무시할 만하다.
+ * 칸별 인덱스(Map<"x,y", 오브젝트>)를 두면 더 빠르지만, 오브젝트가 움직일 때마다 인덱스도 함께 고쳐야 하고
+ * 둘이 어긋나면 "보이는 곳과 막히는 곳이 다른" 버그가 생긴다. 느려지는 것이 확인되면 그때 바꾼다.
+ *
+ * 비교하는 값은 런타임 위치(tileX, tileY)다. 정의의 초기 위치(def.x, def.y)가 아니다.
+ * 같은 칸에 둘 이상 없다는 것은 parseObjects가 로드할 때 보장한다.
+ */
+export function findObjectAt(
+  objects: readonly MapObject[],
+  tileX: number,
+  tileY: number,
+): MapObject | undefined {
+  return objects.find((obj) => obj.tileX === tileX && obj.tileY === tileY)
+}
+
+/**
+ * (x, y) 칸을 오브젝트가 막고 있는가.
+ * 오브젝트가 있어도 solid가 false면(바닥 스위치 같은 것) 막지 않는다.
+ */
+export function isBlockedByObject(
+  objects: readonly MapObject[],
+  tileX: number,
+  tileY: number,
+): boolean {
+  return findObjectAt(objects, tileX, tileY)?.def.solid ?? false
+}
+
+// ---------------------------------------------------------------------------
 // 그리기
 // ---------------------------------------------------------------------------
 

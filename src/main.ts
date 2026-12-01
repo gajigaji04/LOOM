@@ -1,11 +1,25 @@
 import { loadImage } from './assets.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
-import { drawGrid, initDebug, isGridVisible, recordFrame, showDebug, toggleGrid } from './debug.ts'
+import {
+  type BlockReason,
+  drawGrid,
+  initDebug,
+  isGridVisible,
+  recordFrame,
+  showDebug,
+  toggleGrid,
+} from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import { DIRECTION_VECTORS, type Direction } from './direction.ts'
-import { createMapObjects, drawMapObjects, loadObjectSprites } from './mapObjects.ts'
+import {
+  createMapObjects,
+  drawMapObjects,
+  findObjectAt,
+  isBlockedByObject,
+  loadObjectSprites,
+} from './mapObjects.ts'
 import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
@@ -107,12 +121,27 @@ function readDirection(): Direction | null {
 }
 
 /**
- * 그 칸에 들어갈 수 있는가. 지금은 타일 충돌만 본다.
- * Phase 4에서 NPC, 오브젝트가 생기면 "그 칸에 다른 물체가 있는가"를 여기에 더한다.
- * (플레이어 모듈은 이 함수만 알고, 무엇이 막는지는 모른다)
+ * 그 칸이 막혀 있다면 "무엇이" 막는가. 막히지 않았으면 null.
+ *
+ * 충돌 판정(canEnter)과 디버그 표시(F2 격자, 앞 칸 정보)가 모두 이 함수 하나를 쓴다.
+ * 디버그용 판정을 따로 만들면, 둘 중 하나만 고쳤을 때 "격자에는 비어 보이는데 막히는" 일이 생긴다.
+ *
+ * 타일을 먼저 본다. 벽 위에 표지판이 있으면 "tile"로 보고된다 (어느 쪽이든 막힌다는 결론은 같다).
+ * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치로 판정한다.
+ */
+function getBlockReason(tileX: number, tileY: number): BlockReason | null {
+  if (!isPassable(map, tileset, tileX, tileY)) return 'tile'
+  if (isBlockedByObject(objects, tileX, tileY)) return 'object'
+  return null
+}
+
+/**
+ * 그 칸에 들어갈 수 있는가. 타일 충돌 + 오브젝트 충돌.
+ * 플레이어 모듈은 이 함수만 알고, 무엇이 막는지는 모른다.
+ * 그래서 오브젝트 충돌을 더하는 데 player.ts는 한 줄도 바뀌지 않았다.
  */
 function canEnter(tileX: number, tileY: number): boolean {
-  return isPassable(map, tileset, tileX, tileY)
+  return getBlockReason(tileX, tileY) === null
 }
 
 /** 바라보는 방향의 바로 앞 칸. 디버그 표시용 (Phase 4의 "조사"가 이 칸을 쓴다) */
@@ -181,7 +210,7 @@ function render(): void {
   // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
   // 강조 칸은 플레이어의 "논리 위치"다. 이동 중에는 이미 도착할 칸이 강조된다 (칸 예약 확인용).
   const world = getMapPixelSize(map)
-  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, (x, y) => !canEnter(x, y))
+  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, getBlockReason)
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
@@ -194,12 +223,32 @@ function render(): void {
     `  ${player.moving ? '이동 중' : '멈춤'} ${player.progress.toFixed(2)}, 방향 ${player.facing}`,
     `  lower: ${describeTile(map.lower, player.tileX, player.tileY)}`,
     `  upper: ${describeTile(map.upper, player.tileX, player.tileY)}`,
-    `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${canEnter(facing.x, facing.y) ? '통행 가능' : '막힘'}`,
+    `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
+    `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
     `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
   ])
+}
+
+/** 디버그용: 칸의 통행 상태 */
+function describeBlock(tileX: number, tileY: number): string {
+  switch (getBlockReason(tileX, tileY)) {
+    case 'tile':
+      return '막힘(타일)'
+    case 'object':
+      return '막힘(오브젝트)'
+    case null:
+      return '통행 가능'
+  }
+}
+
+/** 디버그용: 칸에 있는 오브젝트를 "id solid 방향"으로 (런타임 상태 기준) */
+function describeObject(tileX: number, tileY: number): string {
+  const obj = findObjectAt(objects, tileX, tileY)
+  if (!obj) return '없음'
+  return `${obj.def.id} ${obj.def.solid ? 'solid' : '통과'} (${obj.tileX}, ${obj.tileY}) ${obj.facing}`
 }
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
