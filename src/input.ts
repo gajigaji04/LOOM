@@ -20,16 +20,8 @@ const pressed = new Set<string>()
  * 브라우저 기본 동작을 막을 키.
  * 방향키와 스페이스는 기본적으로 페이지를 스크롤한다.
  * 모든 키를 막으면 F5(새로고침), F12(개발자 도구)까지 막히므로 게임에서 쓰는 키만 지정한다.
- * F3은 브라우저의 "다음 찾기"(찾기 막대 열기)라서, 디버그 키로 쓰려면 막아야 한다.
  */
-const PREVENT_DEFAULT_CODES = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Space',
-  'F3',
-])
+const PREVENT_DEFAULT_CODES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 
 function onKeyDown(event: KeyboardEvent): void {
   if (PREVENT_DEFAULT_CODES.has(event.code)) {

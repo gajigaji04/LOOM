@@ -12,8 +12,7 @@ import {
 } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-// [임시 — 5-1] 폰트 시험 패널. 결정 후 이 import와 아래 [임시] 표시가 붙은 줄을 지운다.
-import { describeFontTest, drawFontTest, initFontTest, toggleFontTest } from './fontTest.ts'
+import { checkPagesFit, type Dialogue, drawDialogue, openDialogue } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
   createMapObjects,
@@ -22,6 +21,7 @@ import {
   isBlockedByObject,
   loadObjectSprites,
 } from './mapObjects.ts'
+import { FONT_FAMILY, FONT_PATH } from './pixelText.ts'
 import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
@@ -186,10 +186,18 @@ function tryInteract(): boolean {
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
   target.facing = oppositeDirection(player.facing)
 
-  // Phase 4의 반응은 여기까지. 실제 대사는 Phase 5 대화 시스템에서 붙인다.
+  // 대사가 있으면 대화창을 연다. 대사 데이터(def.message)는 참조만 하고, 진행 상태는 Dialogue에 둔다.
+  // [5-2 시점] 아직 넘기기, 닫기, 입력 잠금이 없다. 창은 열린 채로 남고 플레이어도 움직일 수 있다 (5-3에서 처리).
+  if (target.def.message) {
+    dialogue = openDialogue(target.def.message)
+  }
+
   lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
   return true
 }
+
+// 지금 열려 있는 대화. 없으면 null. (런타임 상태. Phase 7에서 GameState로 옮긴다)
+let dialogue: Dialogue | null = null
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -219,9 +227,6 @@ function update(dt: number): void {
   // 디버그 키
   if (isPressed('F2')) {
     toggleGrid()
-  }
-  if (isPressed('F3')) {
-    toggleFontTest() // [임시 — 5-1]
   }
 
   // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
@@ -267,9 +272,13 @@ function render(): void {
   drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, getBlockReason)
 
   ctx.restore()
-  // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
+  // ── 월드 그리기 끝. 여기부터는 화면 좌표 ──
 
-  drawFontTest(ctx) // [임시 — 5-1]
+  // 화면 고정 UI. upper 레이어와 디버그 격자보다 위에, 카메라와 상관없이 같은 자리에 그린다.
+  // 이름 창이나 선택지가 생기면 이 자리에 이어서 그린다.
+  if (dialogue) {
+    drawDialogue(ctx, dialogue)
+  }
 
   const facing = getFacingTile()
   showDebug([
@@ -282,11 +291,11 @@ function render(): void {
     `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
+    `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지` : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
     `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
-    ...describeFontTest(), // [임시 — 5-1]
   ])
 }
 
@@ -320,13 +329,16 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 // 시작 순서: 에셋 로드 → (완료 후) 입력과 루프 시작
 // ---------------------------------------------------------------------------
 
+// 시작 맵. Phase 7(맵 이동)에서 GameState의 "현재 맵"으로 바뀐다.
+const START_MAP = 'field'
+
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
 // 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
 const [playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/player.png'),
-  loadMap('field'),
-  loadFont('Galmuri11', 'assets/fonts/Galmuri11.woff2'),
+  loadMap(START_MAP),
+  loadFont(FONT_FAMILY, FONT_PATH),
 ])
 
 // 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
@@ -336,7 +348,13 @@ const objectSheets = await loadObjectSprites(map.objects)
 // (Phase 7에서 GameState로 옮긴다)
 const objects = createMapObjects(map.objects)
 
-initFontTest() // [임시 — 5-1] 폰트 로드가 끝난 뒤여야 측정이 의미가 있다
+// 대사가 창에 들어가는지 확인한다. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 이 시점에 한다.
+// 넘치는 대사가 있으면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다 (맵 JSON 검증과 같은 규칙).
+for (const def of map.objects) {
+  if (def.message) {
+    checkPagesFit(def.message, `data/maps/${START_MAP}.json objects "${def.id}" message`)
+  }
+}
 
 initDebug()
 initInput()

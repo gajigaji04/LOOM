@@ -37,15 +37,14 @@
 - [x] 타자기 효과: Phase 5에 포함 (5-4)
 - [x] 브랜치: `feat/dialogue-system`
 
-### 5-1. 폰트 시험 (구현은 "5 시작" 이후)
+### 5-1. 폰트 시험 — `a013cb1` (시험 패널 제거는 5-2 커밋)
 - [x] 폰트 확보: Galmuri v2.40.4 공식 릴리스에서 `Galmuri11.woff2`(권장 12px, 약 500KB)와 `OFL.txt`
 - [x] `assets.ts`: `loadFont(family, path)` — `FontFace` API, `BASE_URL` 기준 경로, 실패 시 경로가 담긴 에러
 - [x] `main.ts` 시작 순서에 폰트 로드 추가 (이미지, 맵과 함께 `Promise.all`)
 - [x] 임시 시험 패널 `fontTest.ts` (F3 토글, 화면 좌표, F3은 `input.ts`에서 브라우저 기본 동작 차단): 권장 크기 / 다른 크기, 정수 / 소수 좌표, 대조용 시스템 폰트, 한글·영문·숫자·문장부호 샘플
 - [x] 객관 지표: 시험 글자 영역의 "중간색 픽셀 수"를 `getImageData`로 세서 디버그에 표시 (0이면 완전히 선명)
 - [x] 헤드리스 Chrome 사전 측정 (아래 결과)
-- [ ] 브라우저 확인: 1배율(창을 작게)과 정수 배율 확대 모두
-- [ ] 결과 기록과 결정: A안 유지 / 알파 임계값 처리(A') / C안 전환. 시험 패널은 결정 후 제거
+- [x] 결정: **A'안** (x + 0.5로 그린 뒤 알파 임계값 128로 0/255 분리). 시험 패널(`fontTest.ts`)과 F3 차단 제거
 
 #### 5-1 사전 측정 결과 (헤드리스 Chrome, 대화창 배경 위 흰 글자, 중간색 / 칠한 픽셀)
 - 12px 정수 x: 818 / 1044 — 대부분 회색. 획 일부가 흐림
@@ -57,9 +56,14 @@
 - 한글 1자 12px → 대화창 글자 영역 288px에 24자
 - [ ] `npm run build`
 
-### 5-2. 대화창 그리기
-- [ ] `message` 검증(빈 배열 금지, 페이지당 3줄 이하), 창 너비 검증
-- [ ] `dialogue.ts`: 대화 상태(`pages`, `pageIndex`, `elapsed`), 창 그리기 (타자기 없이 전체 표시)
+### 5-2. 대화창 그리기 (넘기기, 닫기, 입력 잠금 없음 — 창이 열린 채 남는 것이 정상)
+- [x] `pixelText.ts`: A'안 한 줄 그리기(`drawLine`, 줄 이미지 캐시), 폭 재기(`measureLine`), 폰트 상수
+- [x] `dialogue.ts`: `Dialogue`(`pages`, `pageIndex`, `elapsed`), `openDialogue`, `checkPagesFit`(3줄, 288px = 한글 24자), `drawDialogue`
+- [x] `mapObjects.ts`: `message` 선택 필드, JSON 모양 검증 (비어 있지 않은 문자열 배열)
+- [x] `main.ts`: 폰트 로드 뒤 대사 폭 검증, 조사 → 대화 열기, 화면 고정 UI 자리에 그리기, 디버그 `대화 n/m 페이지`, `START_MAP` 상수
+- [x] `field.json`: 표지판 1페이지 2줄, villager 3페이지(1~3줄), traveler 2페이지
+- [x] 검증: 빌드, CDP로 키 입력해 villager / 표지판 대화창 캡처, 폭 검증(24자 통과, 25자 실패), 줄 수 검증, `message` 모양 검증 6종
+- [ ] 브라우저 확인
 
 ### 5-3. 입력 잠금과 흐름
 - [ ] update 맨 앞 분기: 대화 중 → `updateDialogue`, 아니면 → 조사 / 이동
