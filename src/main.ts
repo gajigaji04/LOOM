@@ -12,7 +12,7 @@ import {
 } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-import { DIRECTION_VECTORS, type Direction } from './direction.ts'
+import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
   createMapObjects,
   drawMapObjects,
@@ -144,21 +144,70 @@ function canEnter(tileX: number, tileY: number): boolean {
   return getBlockReason(tileX, tileY) === null
 }
 
-/** 바라보는 방향의 바로 앞 칸. 디버그 표시용 (Phase 4의 "조사"가 이 칸을 쓴다) */
+/** 바라보는 방향의 바로 앞 칸. 조사 대상과 디버그 표시에 쓴다. */
 function getFacingTile(): { x: number; y: number } {
   const { dx, dy } = DIRECTION_VECTORS[player.facing]
   return { x: player.tileX + dx, y: player.tileY + dy }
 }
 
+/**
+ * 확인 키가 "이번 프레임에 방금" 눌렸는가.
+ *
+ * isHeld가 아니라 isPressed를 쓴다. isHeld면 키를 누르고 있는 동안 매 프레임 조사가 반복된다
+ * (Phase 5에서는 대화가 끝나자마자 다시 시작되는 버그가 된다).
+ * input.ts가 OS의 자동 반복(event.repeat)을 무시하므로, 꾹 누르고 있어도 한 번만 true가 된다.
+ *
+ * 어떤 키가 "확인"인지는 게임의 규칙이라 input.ts가 아니라 여기서 정한다. (input.ts는 키의 의미를 모른다)
+ * Phase 5에서 대화를 넘기는 키도 이 함수를 쓴다.
+ */
+function isConfirmPressed(): boolean {
+  return isPressed('KeyZ') || isPressed('Space') || isPressed('Enter')
+}
+
+/**
+ * 조사: 앞 칸의 오브젝트에 반응한다. 반응했으면 true.
+ *
+ * 멈춰 있을 때만 조사한다. 이동 중에는 논리 위치(tileX, tileY)가 이미 "도착할 칸"이라,
+ * 화면에 보이는 위치보다 한 칸 앞을 조사하게 된다. (이동 중에 누른 키는 버려진다. 한 칸은 0.25초라 체감이 거의 없다)
+ *
+ * 대상은 런타임 상태의 위치로 찾고, 반응도 런타임 상태(facing)만 바꾼다. 정의(def)는 건드리지 않는다.
+ */
+function tryInteract(): boolean {
+  if (player.moving || !isConfirmPressed()) return false
+
+  const front = getFacingTile()
+  const target = findObjectAt(objects, front.x, front.y)
+  if (!target) return false
+
+  // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
+  // color 오브젝트(표지판)도 facing 값은 바뀌지만, 그리기가 방향을 쓰지 않으므로 겉모습은 그대로다.
+  // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
+  target.facing = oppositeDirection(player.facing)
+
+  // Phase 4의 반응은 여기까지. 실제 대사는 Phase 5 대화 시스템에서 붙인다.
+  lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
+  return true
+}
+
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
+
+// 마지막 조사 결과. 디버그 표시용. count는 "키를 누르고 있어도 한 번만 반응하는지" 확인하는 데 쓴다.
+let lastInteraction: { id: string; count: number } | null = null
 
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
-  updatePlayer(player, dt, readDirection(), canEnter)
+  // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
+  // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
+  // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
+  // Phase 5의 "대화 중 입력 잠금"이 이 구조를 확장한 것이 된다.
+  const interacted = tryInteract()
+  if (!interacted) {
+    updatePlayer(player, dt, readDirection(), canEnter)
+  }
 
   // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.
   const world = getMapPixelSize(map)
@@ -225,6 +274,7 @@ function render(): void {
     `  upper: ${describeTile(map.upper, player.tileX, player.tileY)}`,
     `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
+    `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
