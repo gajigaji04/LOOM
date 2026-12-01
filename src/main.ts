@@ -4,6 +4,13 @@ import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import { drawGrid, initDebug, isGridVisible, recordFrame, showDebug, toggleGrid } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
+import {
+  createPlayer,
+  type Direction,
+  drawPlayer,
+  getPixelPosition,
+  updatePlayer,
+} from './player.ts'
 import { drawLayer, getMapPixelSize, getTileId, loadMap, type TileLayer } from './tilemap.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
@@ -77,21 +84,29 @@ window.addEventListener('resize', onResize)
 onResize()
 
 // ---------------------------------------------------------------------------
-// 데모: 방향키로 움직이고 Z키로 색이 바뀌는 사각형 (Phase 3에서 Player로 대체된다)
-// box의 x, y는 "화면 좌표"가 아니라 "월드 좌표"(맵 왼쪽 위 기준 픽셀)다.
-// 화면에 보이는 위치는 render에서 카메라만큼 빼서 정해진다.
+// 게임 상태
 // ---------------------------------------------------------------------------
 
-const BOX_COLORS = ['#f4f4f4', '#ef7d57', '#a7f070', '#73eff7']
+const player = createPlayer(9, 7)
+const camera = createCamera()
 
-const box = {
-  x: 9 * TILE_SIZE, // 위치는 소수로 저장한다. 느린 속도에서도 이동량이 누적되도록.
-  y: 7 * TILE_SIZE,
-  speed: 100, // 초당 픽셀 (px/s)
-  colorIndex: 0,
+/**
+ * 방향키 입력을 방향 하나로 정한다.
+ * 여러 키가 동시에 눌려 있으면 위 → 아래 → 왼쪽 → 오른쪽 순서로 우선한다 (고정 우선순위).
+ * 칸 이동에는 대각선이 없으므로 항상 하나만 고른다.
+ */
+function readDirection(): Direction | null {
+  if (isHeld('ArrowUp')) return 'up'
+  if (isHeld('ArrowDown')) return 'down'
+  if (isHeld('ArrowLeft')) return 'left'
+  if (isHeld('ArrowRight')) return 'right'
+  return null
 }
 
-const camera = createCamera()
+/** 그 칸에 들어갈 수 있는가. 지금은 "맵 안인가"만 본다. (타일 충돌은 다음 단계) */
+function canEnter(tileX: number, tileY: number): boolean {
+  return tileX >= 0 && tileY >= 0 && tileX < map.width && tileY < map.height
+}
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -101,30 +116,12 @@ function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
-  // "누르고 있음" → 누르는 동안 계속 이동
-  let dx = 0
-  let dy = 0
-  if (isHeld('ArrowLeft')) dx -= 1
-  if (isHeld('ArrowRight')) dx += 1
-  if (isHeld('ArrowUp')) dy -= 1
-  if (isHeld('ArrowDown')) dy += 1
+  updatePlayer(player, dt, readDirection(), canEnter)
 
-  // 대각선은 √2배 빠르다. 칸 단위 이동(Phase 3)에는 대각선이 없으므로 이 데모에서는 보정하지 않는다.
-  box.x += dx * box.speed * dt
-  box.y += dy * box.speed * dt
-
-  // 화면이 아니라 "맵" 밖으로 나가지 않게 제한한다.
+  // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.
   const world = getMapPixelSize(map)
-  box.x = Math.min(Math.max(box.x, 0), world.width - TILE_SIZE)
-  box.y = Math.min(Math.max(box.y, 0), world.height - TILE_SIZE)
-
-  // 카메라는 box가 "움직인 다음에" 따라간다.
-  followTarget(camera, box.x + TILE_SIZE / 2, box.y + TILE_SIZE / 2, world.width, world.height)
-
-  // "방금 누름" → 누를 때마다 한 번만
-  if (isPressed('KeyZ')) {
-    box.colorIndex = (box.colorIndex + 1) % BOX_COLORS.length
-  }
+  const pos = getPixelPosition(player)
+  followTarget(camera, pos.x + TILE_SIZE / 2, pos.y + TILE_SIZE / 2, world.width, world.height)
 
   // 디버그 키
   if (isPressed('F2')) {
@@ -162,19 +159,14 @@ function render(): void {
   // 맵 위의 물체 (월드 타일 (3, 3) 위치)
   ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
 
-  // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
-  ctx.fillStyle = BOX_COLORS[box.colorIndex]
-  ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
+  drawPlayer(ctx, player)
 
   const upperDrawn = drawLayer(ctx, map, map.upper, tileset, view)
 
-  // box가 서 있는 칸 = 중심점이 들어 있는 칸 (월드 픽셀 → 타일 좌표)
-  const boxTileX = Math.floor((box.x + TILE_SIZE / 2) / TILE_SIZE)
-  const boxTileY = Math.floor((box.y + TILE_SIZE / 2) / TILE_SIZE)
-
   // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
+  // 강조 칸은 플레이어의 "논리 위치"다. 이동 중에는 이미 도착할 칸이 강조된다 (칸 예약 확인용).
   const world = getMapPixelSize(map)
-  drawGrid(ctx, view, world.width, world.height, boxTileX, boxTileY)
+  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY)
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
@@ -182,9 +174,10 @@ function render(): void {
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
     `map ${map.name} (${map.width}×${map.height})`,
-    `box ${box.x.toFixed(2)}, ${box.y.toFixed(2)} → 타일 (${boxTileX}, ${boxTileY})`,
-    `  lower: ${describeTile(map.lower, boxTileX, boxTileY)}`,
-    `  upper: ${describeTile(map.upper, boxTileX, boxTileY)}`,
+    `player 타일 (${player.tileX}, ${player.tileY}) ← (${player.fromTileX}, ${player.fromTileY})`,
+    `  ${player.moving ? '이동 중' : '멈춤'} ${player.progress.toFixed(2)}, 방향 ${player.facing}`,
+    `  lower: ${describeTile(map.lower, player.tileX, player.tileY)}`,
+    `  upper: ${describeTile(map.upper, player.tileX, player.tileY)}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
