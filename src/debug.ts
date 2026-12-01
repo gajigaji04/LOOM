@@ -85,6 +85,7 @@ export function drawGrid(
   mapPixelHeight: number,
   highlightTileX: number,
   highlightTileY: number,
+  isBlocked: (tileX: number, tileY: number) => boolean,
 ): void {
   if (!gridVisible) return
 
@@ -93,6 +94,21 @@ export function drawGrid(
   const top = Math.max(0, view.y)
   const right = Math.min(mapPixelWidth, view.x + SCREEN_WIDTH)
   const bottom = Math.min(mapPixelHeight, view.y + SCREEN_HEIGHT)
+
+  // 통행 불가 칸을 반투명 빨강으로 덮는다. "어디가 막혀 있는지"를 데이터 그대로 보여준다.
+  // debug는 맵을 모르므로 판정 함수를 받아서 쓴다.
+  ctx.fillStyle = 'rgba(255, 0, 0, 0.35)'
+  const startTileX = Math.floor(left / TILE_SIZE)
+  const startTileY = Math.floor(top / TILE_SIZE)
+  const endTileX = Math.ceil(right / TILE_SIZE)
+  const endTileY = Math.ceil(bottom / TILE_SIZE)
+  for (let ty = startTileY; ty < endTileY; ty++) {
+    for (let tx = startTileX; tx < endTileX; tx++) {
+      if (isBlocked(tx, ty)) {
+        ctx.fillRect(tx * TILE_SIZE, ty * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+      }
+    }
+  }
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.25)'
 

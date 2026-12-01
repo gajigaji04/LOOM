@@ -16,7 +16,7 @@ import { TILE_SIZE } from './constants.ts'
 
 export type Direction = 'up' | 'down' | 'left' | 'right'
 
-const DIRECTION_VECTORS: Record<Direction, { dx: number; dy: number }> = {
+export const DIRECTION_VECTORS: Record<Direction, { dx: number; dy: number }> = {
   up: { dx: 0, dy: -1 },
   down: { dx: 0, dy: 1 },
   left: { dx: -1, dy: 0 },

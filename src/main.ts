@@ -6,12 +6,20 @@ import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
   createPlayer,
+  DIRECTION_VECTORS,
   type Direction,
   drawPlayer,
   getPixelPosition,
   updatePlayer,
 } from './player.ts'
-import { drawLayer, getMapPixelSize, getTileId, loadMap, type TileLayer } from './tilemap.ts'
+import {
+  drawLayer,
+  getMapPixelSize,
+  getTileId,
+  isPassable,
+  loadMap,
+  type TileLayer,
+} from './tilemap.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
 // 함수 안에서 한 번 확인하고 null이 아닌 타입으로 돌려주면, 이후 코드는 null 검사가 필요 없다.
@@ -103,9 +111,19 @@ function readDirection(): Direction | null {
   return null
 }
 
-/** 그 칸에 들어갈 수 있는가. 지금은 "맵 안인가"만 본다. (타일 충돌은 다음 단계) */
+/**
+ * 그 칸에 들어갈 수 있는가. 지금은 타일 충돌만 본다.
+ * Phase 4에서 NPC, 오브젝트가 생기면 "그 칸에 다른 물체가 있는가"를 여기에 더한다.
+ * (플레이어 모듈은 이 함수만 알고, 무엇이 막는지는 모른다)
+ */
 function canEnter(tileX: number, tileY: number): boolean {
-  return tileX >= 0 && tileY >= 0 && tileX < map.width && tileY < map.height
+  return isPassable(map, tileset, tileX, tileY)
+}
+
+/** 바라보는 방향의 바로 앞 칸. 디버그 표시용 (Phase 4의 "조사"가 이 칸을 쓴다) */
+function getFacingTile(): { x: number; y: number } {
+  const { dx, dy } = DIRECTION_VECTORS[player.facing]
+  return { x: player.tileX + dx, y: player.tileY + dy }
 }
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
@@ -166,11 +184,12 @@ function render(): void {
   // 디버그 격자는 게임 화면의 맨 위에 그린다 (upper 레이어보다도 나중에)
   // 강조 칸은 플레이어의 "논리 위치"다. 이동 중에는 이미 도착할 칸이 강조된다 (칸 예약 확인용).
   const world = getMapPixelSize(map)
-  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY)
+  drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, (x, y) => !canEnter(x, y))
 
   ctx.restore()
   // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
 
+  const facing = getFacingTile()
   showDebug([
     `dt  ${(lastDt * 1000).toFixed(2)} ms`,
     `map ${map.name} (${map.width}×${map.height})`,
@@ -178,6 +197,7 @@ function render(): void {
     `  ${player.moving ? '이동 중' : '멈춤'} ${player.progress.toFixed(2)}, 방향 ${player.facing}`,
     `  lower: ${describeTile(map.lower, player.tileX, player.tileY)}`,
     `  upper: ${describeTile(map.upper, player.tileX, player.tileY)}`,
+    `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${canEnter(facing.x, facing.y) ? '통행 가능' : '막힘'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
