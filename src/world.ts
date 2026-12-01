@@ -94,11 +94,19 @@ export function checkWorld(world: World, db: Database): void {
  * 오브젝트가 있는지는 보지 않는다. 오브젝트는 페이지에 따라 생기고 사라지므로 시작할 때 판단할 수 없다.
  */
 function checkWalkable(world: World, mapId: string, x: number, y: number, where: string): void {
-  const { map, tileset } = getMapData(world, mapId)
-  if (!isPassable(map, tileset, x, y)) {
+  if (!isWalkable(world, mapId, x, y)) {
     fail(
       where,
       `(${x}, ${y})는 맵 "${mapId}"에서 걸을 수 있는 칸이 아닙니다 (맵 밖이거나 통행 불가 타일)`,
     )
   }
+}
+
+/**
+ * 플레이어를 이 칸에 놓을 수 있는가 (맵 안 + 통행 가능 타일). 시작 위치·이동 도착 칸 검사와 세이브 불러오기(8)가 같은 기준을 쓴다.
+ * 선언되지 않은 맵이면 false (세이브에는 무엇이든 들어 있을 수 있으므로 예외 대신).
+ */
+export function isWalkable(world: World, mapId: string, x: number, y: number): boolean {
+  const data = world.maps.get(mapId)
+  return data !== undefined && isPassable(data.map, data.tileset, x, y)
 }
