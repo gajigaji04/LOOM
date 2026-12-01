@@ -57,3 +57,26 @@ export function loadImage(path: string): Promise<HTMLImageElement> {
     image.src = url
   })
 }
+
+/**
+ * 웹폰트 하나를 로드해서 문서에 등록한다. 등록한 뒤에는 ctx.font = '12px <family>'로 쓸 수 있다.
+ *
+ * 왜 미리 로드해야 하는가:
+ * CSS의 @font-face는 "글자를 처음 그릴 때" 내려받기 시작한다. Canvas는 그 순간 폰트가 아직 없으면
+ * 에러 없이 다른 글꼴(대체 폰트)로 그려버리고, 다시 그려주지도 않는다.
+ * 그래서 이미지처럼 FontFace API로 직접 로드하고, 시작 순서에서 "로드 완료"를 기다린다.
+ *
+ * @param family ctx.font에서 쓸 이름 (예: 'Galmuri11')
+ * @param path   public/ 기준 경로 (예: 'assets/fonts/Galmuri11.woff2')
+ */
+export async function loadFont(family: string, path: string): Promise<void> {
+  const url = toUrl(path)
+  const face = new FontFace(family, `url(${url})`)
+  try {
+    await face.load()
+  } catch {
+    // 기본 에러(DOMException: "A network error occurred")에는 어떤 파일인지 정보가 없다.
+    throw new Error(`폰트 로드 실패: ${url}`)
+  }
+  document.fonts.add(face)
+}

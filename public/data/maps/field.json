@@ -4,9 +4,22 @@
   "height": 20,
   "tileset": "basic",
   "objects": [
-    { "id": "sign", "x": 3, "y": 3, "color": "#a0522d", "solid": true },
-    { "id": "villager", "x": 12, "y": 8, "sprite": "npc", "facing": "down", "solid": true },
-    { "id": "traveler", "x": 5, "y": 11, "sprite": "npc", "facing": "right", "solid": true }
+    {
+      "id": "sign", "x": 3, "y": 3, "color": "#a0522d", "solid": true,
+      "message": ["← 숲      마을 →\n북쪽 다리: 공사 중"]
+    },
+    {
+      "id": "villager", "x": 12, "y": 8, "sprite": "npc", "facing": "down", "solid": true,
+      "message": [
+        "안녕하세요. 이 마을에 처음 오셨나요?",
+        "북쪽 다리는 아직 고치는 중이에요.\n강을 건너려면 조금 기다려야 해요.",
+        "급하시면 동쪽 숲길로 돌아가세요.\n길이 좁으니 조심하시고요.\n그럼 좋은 여행 되세요!"
+      ]
+    },
+    {
+      "id": "traveler", "x": 5, "y": 11, "sprite": "npc", "facing": "right", "solid": true,
+      "message": ["...", "나도 다리가 고쳐지길 기다리는 중이야."]
+    }
   ],
   "layers": {
     "lower": [

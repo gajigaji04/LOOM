@@ -1,4 +1,4 @@
-import { loadImage } from './assets.ts'
+import { loadFont, loadImage } from './assets.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import {
@@ -12,6 +12,15 @@ import {
 } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
+import {
+  checkPagesFit,
+  type Dialogue,
+  drawDialogue,
+  openDialogue,
+  pageCharCount,
+  updateDialogue,
+  visibleCharCount,
+} from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
 import {
   createMapObjects,
@@ -20,6 +29,7 @@ import {
   isBlockedByObject,
   loadObjectSprites,
 } from './mapObjects.ts'
+import { FONT_FAMILY, FONT_PATH } from './pixelText.ts'
 import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
@@ -184,10 +194,19 @@ function tryInteract(): boolean {
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
   target.facing = oppositeDirection(player.facing)
 
-  // Phase 4의 반응은 여기까지. 실제 대사는 Phase 5 대화 시스템에서 붙인다.
+  // 대사가 있으면 대화창을 연다. 대사 데이터(def.message)는 참조만 하고, 진행 상태는 Dialogue에 둔다.
+  // 대화가 열리면 다음 프레임부터 update가 대화 쪽으로 분기한다 (입력 잠금).
+  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 대화가 시작되는 일은 없다.
+  if (target.def.message) {
+    dialogue = openDialogue(target.def.message)
+  }
+
   lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
   return true
 }
+
+// 지금 열려 있는 대화. 없으면 null. (런타임 상태. Phase 7에서 GameState로 옮긴다)
+let dialogue: Dialogue | null = null
 
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
@@ -200,13 +219,29 @@ function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
-  // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
-  // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
-  // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
-  // Phase 5의 "대화 중 입력 잠금"이 이 구조를 확장한 것이 된다.
-  const interacted = tryInteract()
-  if (!interacted) {
-    updatePlayer(player, dt, readDirection(), canEnter)
+  // ── 입력 잠금: 이번 프레임의 입력을 "누가" 가져갈지 여기서 한 번만 정한다 ──
+  //
+  // 대화 중이면 대화만 입력을 받는다. 조사와 이동은 실행조차 하지 않는다.
+  // 시스템마다 "대화 중이 아니면" 검사를 붙이는 방식은 새 시스템을 더할 때마다 하나씩 빠뜨리게 된다.
+  //
+  // 이 분기 하나로 "같은 확인 키가 두 번 쓰이는" 버그도 막힌다.
+  //  - 대화를 여는 Z: 필드 쪽에서 처리된다. 대화 쪽은 다음 프레임부터 돌고, 그때는 isPressed가 이미 비워져 있다.
+  //    → 여는 Z가 첫 페이지를 넘기지 않는다.
+  //  - 대화를 닫는 Z: 대화 쪽에서 처리되고, 같은 프레임에 조사는 실행되지 않는다.
+  //    → 닫자마자 같은 NPC에게 다시 말을 거는 일이 없다. 닫는 프레임에는 이동도 하지 않는다.
+  //    (방향키를 계속 누르고 있으면 다음 프레임부터 걷는다)
+  if (dialogue) {
+    if (updateDialogue(dialogue, dt, isConfirmPressed()) === 'closed') {
+      dialogue = null
+    }
+  } else {
+    // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
+    // (방향키와 확인 키를 같은 프레임에 누르면, 말을 걸자마자 걸어가 버리지 않게)
+    // 멈춰 있을 때만 조사하므로, 이동을 건너뛰어도 잃는 이동 시간은 없다.
+    const interacted = tryInteract()
+    if (!interacted) {
+      updatePlayer(player, dt, readDirection(), canEnter)
+    }
   }
 
   // 카메라는 플레이어가 "움직인 다음에" 표시 위치를 따라간다.
@@ -262,7 +297,13 @@ function render(): void {
   drawGrid(ctx, view, world.width, world.height, player.tileX, player.tileY, getBlockReason)
 
   ctx.restore()
-  // ── 월드 그리기 끝. 여기부터는 화면 좌표 (나중에 대화창 같은 UI는 여기에 그린다) ──
+  // ── 월드 그리기 끝. 여기부터는 화면 좌표 ──
+
+  // 화면 고정 UI. upper 레이어와 디버그 격자보다 위에, 카메라와 상관없이 같은 자리에 그린다.
+  // 이름 창이나 선택지가 생기면 이 자리에 이어서 그린다.
+  if (dialogue) {
+    drawDialogue(ctx, dialogue)
+  }
 
   const facing = getFacingTile()
   showDebug([
@@ -275,6 +316,7 @@ function render(): void {
     `  앞 칸 (${facing.x}, ${facing.y}): ${describeTile(map.lower, facing.x, facing.y)} ${describeBlock(facing.x, facing.y)}`,
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
+    `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
@@ -312,11 +354,16 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 // 시작 순서: 에셋 로드 → (완료 후) 입력과 루프 시작
 // ---------------------------------------------------------------------------
 
+// 시작 맵. Phase 7(맵 이동)에서 GameState의 "현재 맵"으로 바뀐다.
+const START_MAP = 'field'
+
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
+// 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
 const [playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/player.png'),
-  loadMap('field'),
+  loadMap(START_MAP),
+  loadFont(FONT_FAMILY, FONT_PATH),
 ])
 
 // 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
@@ -325,6 +372,14 @@ const objectSheets = await loadObjectSprites(map.objects)
 // 맵의 오브젝트 정의로 런타임 상태를 만든다. 충돌, 조사, 그리기는 모두 이쪽을 본다.
 // (Phase 7에서 GameState로 옮긴다)
 const objects = createMapObjects(map.objects)
+
+// 대사가 창에 들어가는지 확인한다. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 이 시점에 한다.
+// 넘치는 대사가 있으면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다 (맵 JSON 검증과 같은 규칙).
+for (const def of map.objects) {
+  if (def.message) {
+    checkPagesFit(def.message, `data/maps/${START_MAP}.json objects "${def.id}" message`)
+  }
+}
 
 initDebug()
 initInput()
