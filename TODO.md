@@ -35,12 +35,12 @@
 - GameState는 지금은 스위치·변수·아이템만. Phase 7에서 플레이어, 맵, 오브젝트, 대화를 합친다.
 
 ### 6-1. 상태와 선언 (+100줄)
-- [ ] `public/data/system.json` `{ "switches": ["chest_opened", "door_open"], "variables": ["talk_count"] }`
-- [ ] `public/data/items.json` `[ { "id": "key", "name": "녹슨 열쇠" } ]`
-- [ ] `database.ts`: `Database`(switches·variables `ReadonlySet`, items `ReadonlyMap`), `loadDatabase`(두 파일 `Promise.all`), 검증(배열, 빈 ID, 목록 내 중복, `name`)
-- [ ] `gameState.ts`: `createGameState(db)`(스위치 false, 변수 0, 아이템 0개로 채움), `getSwitch`·`setSwitch`·`getVariable`·`setVariable`·`getItemCount`·`changeItemCount`, `describeGameState`
-- [ ] `debug.ts` 상태 패널 토글, `input.ts` F3 차단, `main.ts` 로드·생성·F3·표시
-- [ ] 검증: 빌드, Node로 선언 검증 에러와 gameState 동작(모르는 ID 예외, 0 미만 → 0), 브라우저 F3 패널(기본값 표시가 정상)
+- [x] `public/data/system.json` `{ "switches": ["chest_opened", "door_open"], "variables": ["talk_count"] }`
+- [x] `public/data/items.json` `[ { "id": "key", "name": "녹슨 열쇠" } ]`
+- [x] `database.ts`: `Database`(switches·variables `ReadonlySet`, items `ReadonlyMap`), `loadDatabase`(두 파일 `Promise.all`), 검증(배열, 빈 ID, 목록 내 중복, `name`)
+- [x] `gameState.ts`: `createGameState(db)`(스위치 false, 변수 0, 아이템 0개로 채움), `getSwitch`·`setSwitch`·`getVariable`·`setVariable`·`getItemCount`·`changeItemCount`, `describeGameState`
+- [x] `debug.ts` 상태 패널 토글, `input.ts` F3 차단, `main.ts` 로드·생성·F3·표시
+- [x] 검증: 빌드, Node로 선언 검증 에러와 gameState 동작(모르는 ID 예외, 0 미만 → 0), 브라우저 F3 패널(기본값 표시가 정상)
 
 ### 6-2. 실행기와 대사 흡수 (+180줄, 핵심)
 - [ ] `events.ts` 명령 타입·검증, `interpreter.ts`(스택, 대기), `text` 명령, update 분기 셋, `message` 제거·`field.json` 변환

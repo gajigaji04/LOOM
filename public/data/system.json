@@ -1,0 +1,4 @@
+{
+  "switches": ["chest_opened", "door_open"],
+  "variables": ["talk_count"]
+}

@@ -6,10 +6,14 @@ import {
   drawGrid,
   initDebug,
   isGridVisible,
+  isStatePanelVisible,
   recordFrame,
   showDebug,
   toggleGrid,
+  toggleStatePanel,
 } from './debug.ts'
+import { loadDatabase } from './database.ts'
+import { createGameState, describeGameState } from './gameState.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
@@ -253,6 +257,9 @@ function update(dt: number): void {
   if (isPressed('F2')) {
     toggleGrid()
   }
+  if (isPressed('F3')) {
+    toggleStatePanel()
+  }
 
   // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
   endInputFrame()
@@ -320,7 +327,9 @@ function render(): void {
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
-    `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
+    `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}  [F3] 상태 ${isStatePanelVisible() ? 'ON' : 'OFF'}`,
+    // 상태 패널: 켜져 있을 때만 GameState를 글자로 만든다 (꺼져 있으면 문자열 조립 비용도 들지 않게)
+    ...(isStatePanelVisible() ? describeGameState(gameState, database) : []),
   ])
 }
 
@@ -360,11 +369,18 @@ const START_MAP = 'field'
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
 // 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
-const [playerSprite, { map, tileset }] = await Promise.all([
+// 선언 데이터(database)도 맵과 독립적이므로 함께 요청한다.
+// (6-3부터 맵의 이벤트가 선언을 참조하는지 검증하게 되면, 맵 검증은 database가 준비된 뒤에 해야 한다)
+const [playerSprite, { map, tileset }, , database] = await Promise.all([
   loadImage('assets/player.png'),
   loadMap(START_MAP),
   loadFont(FONT_FAMILY, FONT_PATH),
+  loadDatabase(),
 ])
+
+// 선언된 모든 스위치·변수·아이템을 기본값으로 채운 런타임 상태.
+// 정적 선언(database)과 바뀌는 값(gameState)을 나눠 두어, Phase 8 세이브는 gameState만 저장하면 된다.
+const gameState = createGameState(database)
 
 // 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
 const objectSheets = await loadObjectSprites(map.objects)
