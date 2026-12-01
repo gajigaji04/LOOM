@@ -1,4 +1,5 @@
 import { loadFont, loadImage } from './assets.ts'
+import { playBlip } from './audio.ts'
 import { createCamera, followTarget } from './camera.ts'
 import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import {
@@ -6,10 +7,14 @@ import {
   drawGrid,
   initDebug,
   isGridVisible,
+  isStatePanelVisible,
   recordFrame,
   showDebug,
   toggleGrid,
+  toggleStatePanel,
 } from './debug.ts'
+import { loadDatabase } from './database.ts'
+import { checkCondition, createGameState, describeGameState } from './gameState.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
@@ -17,11 +22,24 @@ import {
   type Dialogue,
   drawDialogue,
   openDialogue,
+  pageCharAt,
   pageCharCount,
   updateDialogue,
   visibleCharCount,
 } from './dialogue.ts'
 import { DIRECTION_VECTORS, type Direction, oppositeDirection } from './direction.ts'
+import {
+  checkCommandRefs,
+  checkConditionRefs,
+  type Condition,
+  forEachCommand,
+} from './events.ts'
+import {
+  describeInterpreter,
+  type Interpreter,
+  startInterpreter,
+  stepInterpreter,
+} from './interpreter.ts'
 import {
   createMapObjects,
   drawMapObjects,
@@ -137,12 +155,21 @@ function readDirection(): Direction | null {
  * 디버그용 판정을 따로 만들면, 둘 중 하나만 고쳤을 때 "격자에는 비어 보이는데 막히는" 일이 생긴다.
  *
  * 타일을 먼저 본다. 벽 위에 표지판이 있으면 "tile"로 보고된다 (어느 쪽이든 막힌다는 결론은 같다).
- * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치로 판정한다.
+ * 오브젝트는 정의(map.objects)가 아니라 런타임 상태(objects)의 위치와 활성 페이지의 solid로 판정한다.
+ * 문이 열리면(door_open) 활성 페이지가 바뀌어 여기 결과도 바뀐다. 격자 표시도 같은 함수라 함께 바뀐다.
  */
 function getBlockReason(tileX: number, tileY: number): BlockReason | null {
   if (!isPassable(map, tileset, tileX, tileY)) return 'tile'
-  if (isBlockedByObject(objects, tileX, tileY)) return 'object'
+  if (isBlockedByObject(objects, tileX, tileY, isConditionMet)) return 'object'
   return null
+}
+
+/**
+ * 조건이 지금 참인가. mapObjects에 넘기는 판정 함수.
+ * mapObjects는 gameState를 모르고 이 함수만 받는다 (player가 canEnter만 받는 것과 같다).
+ */
+function isConditionMet(condition: Condition): boolean {
+  return checkCondition(gameState, condition)
 }
 
 /**
@@ -186,33 +213,63 @@ function tryInteract(): boolean {
   if (player.moving || !isConfirmPressed()) return false
 
   const front = getFacingTile()
-  const target = findObjectAt(objects, front.x, front.y)
+  // 활성 페이지가 없는 오브젝트는 찾아지지 않는다 (없는 것으로 친다).
+  const target = findObjectAt(objects, front.x, front.y, isConditionMet)
   if (!target) return false
 
   // 말을 건 플레이어 쪽으로 돌아본다. 플레이어가 오른쪽을 보고 말을 걸었다면 대상은 왼쪽을 봐야 한다.
   // color 오브젝트(표지판)도 facing 값은 바뀌지만, 그리기가 방향을 쓰지 않으므로 겉모습은 그대로다.
   // (방향이 고정되어야 하는 오브젝트가 필요해지면 그때 정의에 속성을 더한다)
-  target.facing = oppositeDirection(player.facing)
+  target.object.facing = oppositeDirection(player.facing)
 
-  // 대사가 있으면 대화창을 연다. 대사 데이터(def.message)는 참조만 하고, 진행 상태는 Dialogue에 둔다.
-  // 대화가 열리면 다음 프레임부터 update가 대화 쪽으로 분기한다 (입력 잠금).
-  // 멈춰 있을 때만 조사하므로, 플레이어가 칸 중간에 멈춘 채 대화가 시작되는 일은 없다.
-  if (target.def.message) {
-    dialogue = openDialogue(target.def.message)
+  // 활성 페이지에 명령이 있으면 실행기를 만들기만 한다. 실행은 다음 프레임부터 update의 "실행 중" 분기가 한다.
+  // 여기서 바로 실행하지 않는 이유: 명령을 실행하는 곳을 update 분기 한 곳으로 모으기 위해서다.
+  // (조사 프레임과 첫 대사 사이에 한 프레임이 생기지만, 16ms라 눈에 보이지 않는다)
+  //
+  // 실행기는 "지금 페이지의 명령 목록"을 받아 끝까지 실행한다. 실행 도중 스위치가 바뀌어
+  // 페이지가 넘어가도(상자가 열린 모습으로 바뀌어도) 이미 시작한 명령은 그대로 이어진다.
+  if (target.page.commands) {
+    interpreter = startInterpreter(target.page.commands)
   }
 
-  lastInteraction = { id: target.def.id, count: (lastInteraction?.count ?? 0) + 1 }
+  lastInteraction = { id: target.object.def.id, count: (lastInteraction?.count ?? 0) + 1 }
   return true
 }
 
 // 지금 열려 있는 대화. 없으면 null. (런타임 상태. Phase 7에서 GameState로 옮긴다)
 let dialogue: Dialogue | null = null
 
+// 지금 실행 중인 이벤트. 없으면 null. "실행 중"도 플래그가 아니라 객체가 있는지로 표현한다 (dialogue와 같은 규칙).
+// 실행기가 대사를 요청하면 dialogue와 interpreter가 동시에 있다. 이때는 대화가 우선한다 (update 분기 순서).
+let interpreter: Interpreter | null = null
+
 // 직전 update가 받은 dt. 디버그 표시용 (상한이 걸린 값이 실제로 얼마였는지 보기 위해).
 let lastDt = 0
 
 // 마지막 조사 결과. 디버그 표시용. count는 "키를 누르고 있어도 한 번만 반응하는지" 확인하는 데 쓴다.
 let lastInteraction: { id: string; count: number } | null = null
+
+/** 비트음 간격: 글자 위치가 이 수의 배수일 때만 울린다. 30자/초에 매 글자 울리면 너무 시끄럽다 (2 → 초당 약 15번). */
+const BLIP_EVERY = 2
+
+/** 소리 나는 글자: 문자(한글, 영문)와 숫자. 공백, 문장부호(. , ! ?), 기호(← →)는 조용히 지나간다. */
+const BLIP_CHAR = /^[\p{L}\p{N}]$/u
+
+/**
+ * 이번 프레임에 새로 나타난 글자(beforeCount ~ afterCount-1) 중 울릴 글자가 있으면 한 번 울린다.
+ *
+ * 프레임이 느리면(dt 최대 0.1초) 한 프레임에 글자가 3개쯤 나올 수 있다. 그래도 소리는 프레임당 한 번이다.
+ * 어떤 글자가 나왔는지는 dialogue에 묻고, 소리는 audio에 맡긴다. 두 모듈은 서로를 모르고 main이 잇는다.
+ * ("..."처럼 문장부호만 있는 대사는 조용히 나온다. 말줄임표가 침묵처럼 느껴지는 효과다)
+ */
+function blipForNewChars(dialogue: Dialogue, beforeCount: number, afterCount: number): void {
+  for (let i = beforeCount; i < afterCount; i++) {
+    if (i % BLIP_EVERY === 0 && BLIP_CHAR.test(pageCharAt(dialogue, i))) {
+      playBlip()
+      return
+    }
+  }
+}
 
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
@@ -230,9 +287,39 @@ function update(dt: number): void {
   //  - 대화를 닫는 Z: 대화 쪽에서 처리되고, 같은 프레임에 조사는 실행되지 않는다.
   //    → 닫자마자 같은 NPC에게 다시 말을 거는 일이 없다. 닫는 프레임에는 이동도 하지 않는다.
   //    (방향키를 계속 누르고 있으면 다음 프레임부터 걷는다)
+  //
+  // 6-2부터 분기가 셋이다: 대화 중 → 대화 / 이벤트 실행 중 → 실행기 / 그 외 → 조사, 이동.
+  // 순서가 곧 우선순위다. 실행기가 대사를 요청해서 대화가 열리면, 대화가 닫힐 때까지 실행기는 불리지 않는다(= 기다림).
+  // 실행기를 위해 "대화 중이면 기다려라" 같은 검사를 따로 둘 필요가 없다. 분기 순서가 그 일을 한다.
   if (dialogue) {
-    if (updateDialogue(dialogue, dt, isConfirmPressed()) === 'closed') {
+    // 비트음 판정용으로 update "전"의 위치를 기억한다. 소리는 부수 효과라 render가 아니라 update에서 낸다.
+    const beforePage = dialogue.pageIndex
+    const beforeCount = visibleCharCount(dialogue)
+    const confirm = isConfirmPressed()
+    const result = updateDialogue(dialogue, dt, confirm)
+    // 확인 키를 누른 프레임은 울리지 않는다. "전부 보이기"로 글자가 한꺼번에 나올 때 소리가 몰리지 않게.
+    if (result === 'open' && !confirm && dialogue.pageIndex === beforePage) {
+      blipForNewChars(dialogue, beforeCount, visibleCharCount(dialogue))
+    }
+    if (result === 'closed') {
       dialogue = null
+      // 실행기는 이 프레임이 아니라 다음 프레임에 이어간다 (분기는 프레임마다 하나).
+      // 그래서 text → text가 연달아 있으면 대화창이 1프레임 사라졌다 다시 열린다. (브라우저에서 확인할 점)
+    }
+  } else if (interpreter) {
+    // 실행기는 입력을 읽지 않는다. 이 프레임의 확인 키는 아무도 쓰지 않고 버려지므로, 닫은 Z가 다시 쓰일 수 없다.
+    // 즉시 명령(setSwitch 등)은 이 호출 안에서 gameState를 바꾸고, 대사를 만나거나 끝나면 돌아온다.
+    const result = stepInterpreter(interpreter, gameState)
+    if (result === 'done') {
+      // 닫기는 결과를 받은 쪽이 한다. 다음 프레임부터 조사·이동이 다시 동작한다.
+      interpreter = null
+    } else {
+      // 실행기가 "대사를 보여 달라"고 요청했다. 대화를 여는 것은 main의 일이다 (실행기는 dialogue를 모른다).
+      switch (result.kind) {
+        case 'text':
+          dialogue = openDialogue(result.pages)
+          break
+      }
     }
   } else {
     // 조사를 이동보다 먼저 처리한다. 조사가 일어난 프레임에는 이동하지 않는다.
@@ -252,6 +339,9 @@ function update(dt: number): void {
   // 디버그 키
   if (isPressed('F2')) {
     toggleGrid()
+  }
+  if (isPressed('F3')) {
+    toggleStatePanel()
   }
 
   // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
@@ -285,7 +375,8 @@ function render(): void {
   // 오브젝트 → 플레이어 고정 순서. 스프라이트가 16×16이라 캐릭터끼리 겹치지 않으므로 y 정렬이 필요 없다.
   // (지나갈 수 있는 오브젝트 위에 플레이어가 서면 플레이어가 위에 보여야 하므로, 오브젝트를 먼저 그린다)
   // 정의(map.objects)가 아니라 런타임 상태(objects)를 그린다. 위치와 방향은 게임 중에 바뀔 수 있다.
-  drawMapObjects(ctx, objects, objectSheets)
+  // 겉모습은 활성 페이지에서 읽는다. 상자가 열리면(chest_opened) 다음 프레임부터 열린 모습으로 그려진다.
+  drawMapObjects(ctx, objects, objectSheets, isConditionMet)
 
   drawPlayer(ctx, player, playerSprite)
 
@@ -317,10 +408,13 @@ function render(): void {
     `    오브젝트: ${describeObject(facing.x, facing.y)}`,
     `조사 ${lastInteraction ? `${lastInteraction.id} (누적 ${lastInteraction.count}회)` : '없음'}  [Z/Space/Enter]`,
     `대화 ${dialogue ? `${dialogue.pageIndex + 1}/${dialogue.pages.length} 페이지, 글자 ${visibleCharCount(dialogue)}/${pageCharCount(dialogue)}` : '없음'}`,
+    `실행기 ${interpreter ? describeInterpreter(interpreter) : '없음'}`,
     `cam ${camera.x.toFixed(2)}, ${camera.y.toFixed(2)}`,
     `그린 타일 lower ${lowerDrawn} + upper ${upperDrawn} / 맵 ${map.width * map.height}칸`,
     `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
-    `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}`,
+    `[F2] 격자 ${isGridVisible() ? 'ON' : 'OFF'}  [F3] 상태 ${isStatePanelVisible() ? 'ON' : 'OFF'}`,
+    // 상태 패널: 켜져 있을 때만 GameState를 글자로 만든다 (꺼져 있으면 문자열 조립 비용도 들지 않게)
+    ...(isStatePanelVisible() ? describeGameState(gameState, database) : []),
   ])
 }
 
@@ -338,9 +432,10 @@ function describeBlock(tileX: number, tileY: number): string {
 
 /** 디버그용: 칸에 있는 오브젝트를 "id solid 방향"으로 (런타임 상태 기준) */
 function describeObject(tileX: number, tileY: number): string {
-  const obj = findObjectAt(objects, tileX, tileY)
-  if (!obj) return '없음'
-  return `${obj.def.id} ${obj.def.solid ? 'solid' : '통과'} (${obj.tileX}, ${obj.tileY}) ${obj.facing}`
+  const found = findObjectAt(objects, tileX, tileY, isConditionMet)
+  if (!found) return '없음'
+  const { object, page, pageIndex } = found
+  return `${object.def.id} 페이지 ${pageIndex}/${object.def.pages.length} ${page.solid ? 'solid' : '통과'} (${object.tileX}, ${object.tileY}) ${object.facing}`
 }
 
 /** 디버그용: 레이어의 (x, y) 칸에 있는 타일을 "id 이름"으로 */
@@ -360,11 +455,18 @@ const START_MAP = 'field'
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
 // 폰트도 이미지처럼 "다 받은 뒤에" 시작한다. 로드 전에 그리면 canvas는 조용히 다른 글꼴로 그린다.
-const [playerSprite, { map, tileset }] = await Promise.all([
+// 선언 데이터(database)도 맵과 독립적이므로 함께 요청한다.
+// (6-3부터 맵의 이벤트가 선언을 참조하는지 검증하게 되면, 맵 검증은 database가 준비된 뒤에 해야 한다)
+const [playerSprite, { map, tileset }, , database] = await Promise.all([
   loadImage('assets/player.png'),
   loadMap(START_MAP),
   loadFont(FONT_FAMILY, FONT_PATH),
+  loadDatabase(),
 ])
+
+// 선언된 모든 스위치·변수·아이템을 기본값으로 채운 런타임 상태.
+// 정적 선언(database)과 바뀌는 값(gameState)을 나눠 두어, Phase 8 세이브는 gameState만 저장하면 된다.
+const gameState = createGameState(database)
 
 // 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
 const objectSheets = await loadObjectSprites(map.objects)
@@ -373,12 +475,22 @@ const objectSheets = await loadObjectSprites(map.objects)
 // (Phase 7에서 GameState로 옮긴다)
 const objects = createMapObjects(map.objects)
 
-// 대사가 창에 들어가는지 확인한다. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 이 시점에 한다.
-// 넘치는 대사가 있으면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다 (맵 JSON 검증과 같은 규칙).
+// 맵의 명령을 "실행하기 전에" 전부 검사한다. 하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
+// 두 검사 모두 명령 트리를 끝까지(if의 then/else 안쪽까지) 내려간다. 실행되지 않을 분기의 오류도 여기서 잡힌다.
+//  1) ID 참조: 스위치·변수 ID가 선언(database)에 있는가. 맵과 선언이 모두 로드된 뒤에만 할 수 있다.
+//  2) 대사 폭: 창에 들어가는가. 글자 폭은 폰트로 재야 하므로, 폰트 로드가 끝난 뒤에만 할 수 있다.
+// 6-5부터는 모든 페이지를 검사한다. 지금 활성이 아닌 페이지(열린 상자 등)도 언젠가 활성이 되기 때문이다.
 for (const def of map.objects) {
-  if (def.message) {
-    checkPagesFit(def.message, `data/maps/${START_MAP}.json objects "${def.id}" message`)
-  }
+  def.pages.forEach((page, index) => {
+    const source = `data/maps/${START_MAP}.json objects "${def.id}" pages[${index}]`
+    // 페이지 조건도 선언된 ID만 참조해야 한다 (if의 조건과 같은 검사)
+    if (page.condition) checkConditionRefs(page.condition, database, `${source} condition`)
+    if (!page.commands) return
+    checkCommandRefs(page.commands, database, source)
+    forEachCommand(page.commands, 'commands', (command, path) => {
+      if (command.type === 'text') checkPagesFit(command.pages, `${source} ${path} pages`)
+    })
+  })
 }
 
 initDebug()

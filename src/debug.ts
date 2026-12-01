@@ -57,6 +57,23 @@ export function showDebug(lines: string[]): void {
 }
 
 // ---------------------------------------------------------------------------
+// 상태 패널 (F3)
+// ---------------------------------------------------------------------------
+//
+// debug는 GameState를 모른다. 켜져 있는지만 기억하고, 보여줄 줄은 main.ts가 만들어서 showDebug에 넘긴다.
+// (격자가 맵을 모르고 판정 함수만 받는 것과 같은 이유: debug가 게임 모듈을 import하기 시작하면 모든 것에 의존하게 된다)
+
+let statePanelVisible = false
+
+export function toggleStatePanel(): void {
+  statePanelVisible = !statePanelVisible
+}
+
+export function isStatePanelVisible(): boolean {
+  return statePanelVisible
+}
+
+// ---------------------------------------------------------------------------
 // 격자 표시 (F2)
 // ---------------------------------------------------------------------------
 
