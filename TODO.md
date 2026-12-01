@@ -17,9 +17,64 @@
 
 ## Phase 4 (다음)
 
-- [ ] `feat/player-movement-collision` PR 및 머지
-- [ ] 설계 검토: 맵 오브젝트 데이터 구조, NPC 배치, 오브젝트 충돌, 조사 키와 상호작용 대상 탐색, y 정렬, 작업 목록
-- [ ] 구현 (설계 확정 후 단계별로)
+- [x] `feat/player-movement-collision` PR 및 머지 (#2)
+- [x] 설계 검토: 맵 오브젝트 데이터 구조, NPC 배치, 오브젝트 충돌, 조사 키와 상호작용 대상 탐색, y 정렬, 작업 목록
+- [x] 브랜치 생성 `feat/map-objects`
+- [ ] 구현 (4-1 → 4-2 → 4-3)
+
+### 확정한 결정
+
+- [x] 오브젝트 데이터 위치: 맵 JSON 안의 `objects` 배열 (별도 파일 아님)
+- [x] `solid`: 기본값 없는 필수 필드 (`passable`과 같은 규칙)
+- [x] 겉모습: `sprite`(시트 이름)와 `color` 중 정확히 하나
+- [x] `text`(대사), `trigger`(실행 조건)는 아직 넣지 않음 (Phase 5, 6에서 결정)
+- [x] 확인 키: `KeyZ`, `Space`, `Enter`. `isPressed`(방금 누름) 기준이라 누르고 있어도 반복되지 않음
+- [x] 그리기 순서: 고정 순서 lower → 오브젝트 → 플레이어 → upper (y 정렬은 하지 않음)
+- [x] NPC 이동: Phase 4에서 제외
+- [x] NPC 스프라이트: 플레이어와 같은 48×64 시트 규격, 생성 스크립트는 `tools/`에, PNG는 `public/assets/`에
+- [x] `test.png` 삭제 (맵 오브젝트로 대체)
+- [x] 정의/상태 분리: `MapObjectDef`(JSON, 읽기 전용)와 `MapObject`(런타임: 위치, 방향). 충돌, 조사, 그리기는 모두 `MapObject`를 받는다
+- [x] 의존 방향: `tilemap.ts` → `mapObjects.ts` 한 방향. 공통 JSON 검증 함수는 `validate.ts`로 분리해 순환을 막는다
+- [x] 모듈 분리 (A안): `validate.ts`(JSON 검증), `direction.ts`(방향, 의존 없음), `characterSprite.ts`(시트 그리기). `player.ts`는 플레이어 이동만, `mapObjects.ts`는 오브젝트 정의와 런타임 상태
+- [x] `objects` 필드: 모든 맵에 필수. 오브젝트가 없으면 `"objects": []`, 누락은 검증 오류
+- [x] `facing`: 생략하면 `"down"` (빠뜨려도 화면에서 바로 보이므로 조용한 버그가 아님)
+- [x] 통행 불가 타일 위의 오브젝트는 허용, 같은 칸에 오브젝트 둘 이상은 검증 오류
+
+### 의존 그래프 (순환 없음, 화살표 = import)
+
+```
+direction.ts, constants.ts, assets.ts, validate.ts   ← 다른 모듈을 import하지 않음
+characterSprite.ts → constants, direction
+player.ts          → constants, direction, characterSprite
+mapObjects.ts      → constants, direction, characterSprite, validate, assets
+tilemap.ts         → constants, assets, validate, mapObjects
+main.ts            → 전부
+```
+
+### 4-1. 오브젝트 데이터와 그리기 (충돌 없음 — 플레이어가 NPC를 통과하는 것이 정상)
+- [x] ① `validate.ts`: `tilemap.ts`의 `JsonObject`, `isObject`, `fail`, `readString`, `readBoolean`, `readPositiveInt` 이동, `readInteger` 추가 (동작 변경 없음)
+- [x] ② `direction.ts`: `Direction`, `DIRECTION_VECTORS`, `oppositeDirection` (import 없음)
+- [x] ③ `characterSprite.ts`: 시트 배치(행/열 상수), `drawCharacterFrame(ctx, sheet, x, y, facing, column)`. `player.ts`는 프레임 선택만 하고 이 함수로 그림
+- [x] ④ `mapObjects.ts`: `MapObjectDef`(readonly, `appearance`는 판별 유니온), `MapObject`(`def`, `tileX`, `tileY`, `facing`), `parseObjects`, `createMapObjects`, `loadObjectSprites`, `drawMapObjects`
+- [x] ⑤ `tilemap.ts`: `TileMap.objects`, `parseMap`에서 `parseObjects` 호출 (`objects` 필수)
+- [x] ⑥ `tools/make-npc-sprite.mjs` → `public/assets/npc.png` (Node 내장 `zlib`, 의존성 추가 없음)
+- [x] ⑦ `field.json`: 표지판 (3, 3) color, NPC (12, 8) down, NPC (5, 11) right
+- [x] ⑧ `main.ts`: 시작 순서에 스프라이트 로딩, 런타임 오브젝트 생성, 그리기 순서 lower → 오브젝트 → 플레이어 → upper
+- [x] ⑨ `testImage` 코드와 `public/assets/test.png` 삭제, `CLAUDE.md` 구조 설명과 `assets.ts` 주석 예시 경로 수정
+- [ ] 검증: 단계마다 `npm run build`, 브라우저 확인, `field.json`을 일부러 망가뜨려 검증 에러 메시지 확인 후 원복
+
+### 4-2. 오브젝트 충돌
+- [ ] `canEnter`에 solid 오브젝트 검사 추가
+- [ ] F2 격자에 오브젝트 칸 표시, 디버그 앞 칸 정보에 오브젝트 추가
+
+### 4-3. 상호작용
+- [ ] 확인 키(`isConfirmPressed`, `main.ts`), 앞 칸 대상 찾기
+- [ ] 멈춰 있을 때만 조사, 조사한 프레임에는 이동하지 않음
+- [ ] NPC가 플레이어 쪽으로 돌아봄 (런타임 `facing` 변경), 디버그에 조사 결과 표시
+
+### 메모
+
+- Phase 3 메모의 "NPC가 생기면 y 정렬이 필요하다"는 정정한다. 스프라이트가 16×16이면 캐릭터끼리 겹치지 않는다. y 정렬은 스프라이트가 한 칸보다 키가 커질 때 필요하다.
 
 ---
 

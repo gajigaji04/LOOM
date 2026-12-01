@@ -4,14 +4,9 @@ import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 import { drawGrid, initDebug, isGridVisible, recordFrame, showDebug, toggleGrid } from './debug.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
-import {
-  createPlayer,
-  DIRECTION_VECTORS,
-  type Direction,
-  drawPlayer,
-  getPixelPosition,
-  updatePlayer,
-} from './player.ts'
+import { DIRECTION_VECTORS, type Direction } from './direction.ts'
+import { createMapObjects, drawMapObjects, loadObjectSprites } from './mapObjects.ts'
+import { createPlayer, drawPlayer, getPixelPosition, updatePlayer } from './player.ts'
 import {
   drawLayer,
   getMapPixelSize,
@@ -174,8 +169,10 @@ function render(): void {
   // Canvas에는 z-index가 없다. "앞에 보이게" 하려면 "나중에 그리는" 수밖에 없다.
   const lowerDrawn = drawLayer(ctx, map, map.lower, tileset, view)
 
-  // 맵 위의 물체 (월드 타일 (3, 3) 위치)
-  ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
+  // 오브젝트 → 플레이어 고정 순서. 스프라이트가 16×16이라 캐릭터끼리 겹치지 않으므로 y 정렬이 필요 없다.
+  // (지나갈 수 있는 오브젝트 위에 플레이어가 서면 플레이어가 위에 보여야 하므로, 오브젝트를 먼저 그린다)
+  // 정의(map.objects)가 아니라 런타임 상태(objects)를 그린다. 위치와 방향은 게임 중에 바뀔 수 있다.
+  drawMapObjects(ctx, objects, objectSheets)
 
   drawPlayer(ctx, player, playerSprite)
 
@@ -218,11 +215,17 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
-const [testImage, playerSprite, { map, tileset }] = await Promise.all([
-  loadImage('assets/test.png'),
+const [playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/player.png'),
   loadMap('field'),
 ])
+
+// 오브젝트가 쓰는 스프라이트 시트는 맵을 읽어야 알 수 있으므로 맵 로딩 "다음에" 요청한다.
+const objectSheets = await loadObjectSprites(map.objects)
+
+// 맵의 오브젝트 정의로 런타임 상태를 만든다. 충돌, 조사, 그리기는 모두 이쪽을 본다.
+// (Phase 7에서 GameState로 옮긴다)
+const objects = createMapObjects(map.objects)
 
 initDebug()
 initInput()

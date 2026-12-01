@@ -9,7 +9,7 @@
 /**
  * public/ 기준 경로를 실제 URL로 바꾼다.
  *
- * '/assets/test.png'처럼 '/'로 시작하는 절대 경로를 쓰면 사이트 루트에 배포할 때만 동작한다.
+ * '/assets/player.png'처럼 '/'로 시작하는 절대 경로를 쓰면 사이트 루트에 배포할 때만 동작한다.
  * GitHub Pages처럼 'https://아이디.github.io/LOOM/' 하위 경로에 배포하면 404가 난다.
  * import.meta.env.BASE_URL은 Vite 설정의 base 값(기본 '/')이라 어디에 배포하든 맞는 경로가 된다.
  */
@@ -43,7 +43,7 @@ export async function loadJson(path: string): Promise<unknown> {
 
 /**
  * 이미지 하나를 로드한다.
- * @param path public/ 기준 경로. 예: 'assets/test.png'
+ * @param path public/ 기준 경로. 예: 'assets/player.png'
  */
 export function loadImage(path: string): Promise<HTMLImageElement> {
   const url = toUrl(path)

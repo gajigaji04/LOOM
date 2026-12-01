@@ -3,6 +3,11 @@
   "width": 30,
   "height": 20,
   "tileset": "basic",
+  "objects": [
+    { "id": "sign", "x": 3, "y": 3, "color": "#a0522d", "solid": true },
+    { "id": "villager", "x": 12, "y": 8, "sprite": "npc", "facing": "down", "solid": true },
+    { "id": "traveler", "x": 5, "y": 11, "sprite": "npc", "facing": "right", "solid": true }
+  ],
   "layers": {
     "lower": [
       3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,
