@@ -14,7 +14,13 @@ import {
   toggleStatePanel,
 } from './debug.ts'
 import { loadDatabase } from './database.ts'
-import { checkCondition, createGameState, describeGameState, getItemCount } from './gameState.ts'
+import {
+  checkCondition,
+  createGameState,
+  describeGameState,
+  type GameState,
+  getItemCount,
+} from './gameState.ts'
 import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 import {
@@ -67,7 +73,10 @@ import {
   transitionAlpha,
   updateTransition,
 } from './transition.ts'
-import { checkWorld, getMapData, loadWorld } from './world.ts'
+import { hasSave, parseSaveData, readSave, toSaveData, writeSave } from './saveData.ts'
+import { loadSettings, saveSettings } from './settings.ts'
+import { describeTitle, drawTitle, openTitle, setTitleMessage, type Title, updateTitle } from './title.ts'
+import { checkWorld, getMapData, isWalkable, loadWorld } from './world.ts'
 
 // querySelector와 getContext는 null을 반환할 수 있다.
 // 함수 안에서 한 번 확인하고 null이 아닌 타입으로 돌려주면, 이후 코드는 null 검사가 필요 없다.
@@ -144,7 +153,7 @@ onResize()
 // ---------------------------------------------------------------------------
 
 // 상태는 "얼마나 오래 사는가"로 나눠 둔다 (7-1).
-//   게임 내내:   gameState (스위치·변수·아이템, 현재 맵 ID, 플레이어) — 세이브 단위. 아래 시작 순서에서 만든다.
+//   게임 내내:   gameState (스위치·변수·아이템, 현재 맵 ID, 플레이어) — 세이브 단위. 타이틀에서 고른 뒤 startGame이 만든다.
 //   정적 데이터: database, world (모든 맵) — 읽기 전용
 //   현재 맵 동안: session — 맵에 들어갈 때마다 새로 만든다
 //   잠깐:        dialogue, interpreter, transition, menu — 실행 중에는 세이브하지 않는다
@@ -167,8 +176,80 @@ function createSession(mapId: string): MapSession {
   return { mapId, map, tileset, objects: createMapObjects(map.objects) }
 }
 
-// 시작 순서에서 처음 만들고, 맵 이동(enterMap)에서 바꾼다.
+// 게임 상태와 지금 맵 세션. 타이틀에서 고른 뒤(startGame) 처음 생기고, session은 맵 이동(enterMap)에서 바뀐다.
+//
+// 타이틀 동안에는 둘 다 "아직 없다". 그래도 null을 허용하는 타입으로 두지 않았다 (8-2 결정 1).
+// 그러면 게임 코드 수십 곳에 null 검사가 붙는데, 실제로 없는 때는 타이틀뿐이다.
+// 대신 update·render 맨 앞의 "타이틀이면 타이틀만 하고 끝" 분기 하나가, 타이틀 동안 이 둘을 읽는 코드가 돌지 않게 막는다.
+// (입력 잠금을 분기 하나로 한 것과 같은 방식. 이 분기를 지나 이 둘을 읽으면 undefined 오류로 바로 드러난다)
+let gameState: GameState
 let session: MapSession
+
+// 타이틀 화면. 있으면 게임은 아직 시작 전이다. 시작 순서에서 열고, 게임을 시작하면 null.
+let title: Title | null = null
+
+/**
+ * 게임을 시작한다: 이 GameState로 맵 세션을 만들고 타이틀을 닫는다.
+ * 새 게임과 이어하기가 이 함수 하나를 쓴다. 다른 점은 "어떤 GameState를 넘기는가"뿐이다
+ * (새 게임 = createGameState, 이어하기 = 세이브를 검증해 만든 상태). 이것이 7-1에서 상태를 GameState 하나로 모은 이유다.
+ */
+function startGame(state: GameState): void {
+  gameState = state
+  session = createSession(state.mapId)
+  title = null
+}
+
+/**
+ * 세이브를 읽고 검증해 GameState를 만든다. 실패하면 null (이유는 콘솔에).
+ * 화면에는 짧은 문구만 띄운다 (8-2 결정 4). 이유 문장은 개발자용이라 길고, 맵 좌표 같은 내용이 들어 있다.
+ */
+function loadSavedGame(): GameState | null {
+  try {
+    const raw = readSave()
+    // 타이틀을 연 뒤에 세이브가 지워졌을 수 있다 (다른 탭 등). 없으면 실패로 다룬다.
+    if (raw === null) throw new Error('세이브가 없습니다')
+    const { state, warnings } = parseSaveData(raw, database, (mapId, x, y) => isWalkable(world, mapId, x, y))
+    // 버린 ID는 게임을 막지 않는다. 개발 중에 진행이 사라진 것을 알 수 있게 경고로 남긴다.
+    for (const warning of warnings) console.warn(warning)
+    return state
+  } catch (error) {
+    console.error('세이브를 불러오지 못했습니다:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+/**
+ * 지금 게임을 저장하고, 결과를 알릴 대사 한 줄을 돌려준다 (8-3). 메뉴의 'save' 요청에서 부른다.
+ *
+ * 메뉴는 필드에서 멈춰 있을 때만 열리므로, 여기 올 때는 언제나 "이벤트 실행 중 아님 + 칸 위에 서 있음"이다.
+ * 그래서 GameState만 저장하면 되고 잠깐 상태(대화·실행기·전환)는 신경 쓰지 않는다.
+ * 실패(저장소 막힘, 용량 초과)해도 게임은 계속된다. 화면엔 짧게, 이유는 콘솔에 (불러오기 실패와 같은 규칙).
+ */
+function saveGame(): string {
+  try {
+    writeSave(toSaveData(gameState))
+    return '저장했습니다.'
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    return '저장하지 못했습니다.'
+  }
+}
+
+/** 타이틀 한 프레임. update 맨 앞 분기에서 부른다. */
+function updateTitleScreen(screen: Title): void {
+  const result = updateTitle(screen, {
+    up: isPressed('ArrowUp'),
+    down: isPressed('ArrowDown'),
+    confirm: isConfirmPressed(),
+  })
+  if (result === 'newGame') {
+    startGame(createGameState(database))
+  } else if (result === 'continue') {
+    const loaded = loadSavedGame()
+    if (loaded) startGame(loaded)
+    else setTitleMessage(screen, '세이브를 불러올 수 없습니다')
+  }
+}
 
 /** 맵 이동의 목적지. 실행기의 transfer 요청에서 만들어져 전환이 끝날 때까지 들고 있는다. */
 interface MapTarget {
@@ -399,6 +480,16 @@ function update(dt: number): void {
   recordFrame()
   lastDt = dt
 
+  // ── 타이틀: 게임이 아직 없다 ──
+  // 아래 코드는 모두 gameState·session을 읽는다. 타이틀이면 타이틀만 처리하고 여기서 끝낸다 (8-2).
+  // 게임을 시작한 프레임도 여기서 끝난다. 시작을 고른 확인 키가 같은 프레임에 필드에서 다시 쓰이지 않는다
+  // (다음 프레임에는 isPressed가 비워져 있다). 디버그 키(F2/F3)도 게임 화면용이라 타이틀에서는 받지 않는다.
+  if (title) {
+    updateTitleScreen(title)
+    endInputFrame()
+    return
+  }
+
   // ── 입력 잠금: 이번 프레임의 입력을 "누가" 가져갈지 여기서 한 번만 정한다 ──
   //
   // 대화 중이면 대화만 입력을 받는다. 조사와 이동은 실행조차 하지 않는다.
@@ -478,8 +569,16 @@ function update(dt: number): void {
     })
     if (result === 'closed') {
       menu = null
+    } else if (result === 'save') {
+      // 저장하고 메뉴를 닫은 뒤, 결과를 대사로 보여 준다 (8-3 결정 2).
+      // 실행기 없이 대화만 여는 경로다 (Phase 5 단독 대화와 같다). 대화가 닫히면 실행기가 없으므로 바로 필드로 돌아간다.
+      // 대사는 코드에 있는 짧은 문장이라 checkPagesFit을 거치지 않는다 (한 줄, 창 폭의 절반도 안 된다).
+      menu = null
+      dialogue = openDialogue([saveGame()])
     } else if (result === 'toggleSound') {
       setSoundEnabled(!isSoundEnabled())
+      // 바꿀 때마다 바로 저장한다 (8-3 결정 5). audio와 settings는 서로를 모르고 main이 잇는다.
+      saveSettings({ soundEnabled: isSoundEnabled() })
       // 켰을 때 한 번 울려서 "켜졌다"를 귀로 확인시킨다. 껐을 때는 playBlip이 알아서 조용하다.
       playBlip()
     }
@@ -523,12 +622,23 @@ function update(dt: number): void {
 // render: 상태를 읽어서 그리기만 한다. 상태를 바꾸지 않는다.
 // Canvas는 이전에 그린 것을 "물체"로 기억하지 않으므로 매 프레임 화면 전체를 처음부터 다시 그린다.
 function render(): void {
-  const player = gameState.player
-  const { map, tileset, objects } = session
-
-  // 맵이 없는 영역의 배경
+  // 맵이 없는 영역의 배경 (타이틀의 바탕이기도 하다)
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+
+  // 타이틀이면 타이틀만 그리고 끝 (update와 같은 이유: 아래는 gameState·session을 읽는다)
+  if (title) {
+    drawTitle(ctx, title)
+    showDebug([
+      `dt  ${(lastDt * 1000).toFixed(2)} ms`,
+      `타이틀 ${describeTitle(title)}`,
+      `배율 ${currentScale}x (dpr ${window.devicePixelRatio})`,
+    ])
+    return
+  }
+
+  const player = gameState.player
+  const { map, tileset, objects } = session
 
   // 카메라 위치도 정수로 반올림한다. 소수면 모든 타일 경계가 번진다.
   const view = { x: Math.round(camera.x), y: Math.round(camera.y) }
@@ -652,10 +762,14 @@ const world = await loadWorld(database)
 //    하나라도 틀리면 게임을 시작하지 않고 위치가 담긴 에러로 멈춘다.
 checkWorld(world, database)
 
-// 4) 새 게임 상태(시작 위치의 플레이어 포함)와, 그 상태가 가리키는 맵의 세션.
-//    Phase 8 불러오기는 gameState를 저장된 값으로 만든 뒤 같은 방식으로 세션을 만들면 된다.
-const gameState = createGameState(database)
-session = createSession(gameState.mapId)
+// 4) 환경 설정(소리)을 읽어 적용한다. 세이브와 따로라서 새 게임이든 이어하기든 같은 값이다 (8-3).
+//    소리는 타이틀 뒤에야 나지만, 타이틀 전에 맞춰 두면 "언제 적용되는가"를 따질 필요가 없다.
+setSoundEnabled(loadSettings().soundEnabled)
+
+// 5) 타이틀을 연다. 게임 상태와 맵 세션은 여기서 만들지 않고, 타이틀에서 고른 뒤 startGame이 만든다 (8-2).
+//    세이브가 있는지만 먼저 본다 ("이어하기"를 켤지). 읽고 검증하는 것은 고른 순간에 한다.
+//    타이틀에서의 첫 키 입력이 브라우저의 "사용자 상호작용"이 되므로, 그 뒤의 소리는 자동 재생 정책에 걸리지 않는다.
+title = openTitle(hasSave())
 
 initDebug()
 initInput()
