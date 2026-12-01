@@ -1,3 +1,4 @@
+import { endInputFrame, initInput, isHeld, isPressed } from './input.ts'
 import { startLoop } from './loop.ts'
 
 // 게임 내부 해상도. 모든 게임 로직과 그리기는 이 좌표계만 사용한다.
@@ -99,28 +100,43 @@ window.addEventListener('resize', onResize)
 onResize()
 
 // ---------------------------------------------------------------------------
-// 데모: 좌우로 자동 왕복하는 사각형 (단계 4에서 키보드 조작으로 바뀌고, Phase 3에서 Player로 대체된다)
+// 데모: 방향키로 움직이고 Z키로 색이 바뀌는 사각형 (Phase 3에서 Player로 대체된다)
 // ---------------------------------------------------------------------------
 
+const BOX_COLORS = ['#f4f4f4', '#ef7d57', '#a7f070', '#73eff7']
+
 const box = {
-  x: 0, // 위치는 소수로 저장한다. 느린 속도에서도 이동량이 누적되도록.
+  x: 9 * TILE_SIZE, // 위치는 소수로 저장한다. 느린 속도에서도 이동량이 누적되도록.
   y: 7 * TILE_SIZE,
   speed: 100, // 초당 픽셀 (px/s)
-  direction: 1, // 1 = 오른쪽, -1 = 왼쪽
+  colorIndex: 0,
 }
 
 // update: 상태만 바꾼다. 그리지 않는다.
 function update(dt: number): void {
-  box.x += box.speed * box.direction * dt
+  // "누르고 있음" → 누르는 동안 계속 이동
+  let dx = 0
+  let dy = 0
+  if (isHeld('ArrowLeft')) dx -= 1
+  if (isHeld('ArrowRight')) dx += 1
+  if (isHeld('ArrowUp')) dy -= 1
+  if (isHeld('ArrowDown')) dy += 1
 
-  const maxX = SCREEN_WIDTH - TILE_SIZE
-  if (box.x >= maxX) {
-    box.x = maxX
-    box.direction = -1
-  } else if (box.x <= 0) {
-    box.x = 0
-    box.direction = 1
+  // 대각선은 √2배 빠르다. 칸 단위 이동(Phase 3)에는 대각선이 없으므로 이 데모에서는 보정하지 않는다.
+  box.x += dx * box.speed * dt
+  box.y += dy * box.speed * dt
+
+  // 화면 밖으로 나가지 않게 제한
+  box.x = Math.min(Math.max(box.x, 0), SCREEN_WIDTH - TILE_SIZE)
+  box.y = Math.min(Math.max(box.y, 0), SCREEN_HEIGHT - TILE_SIZE)
+
+  // "방금 누름" → 누를 때마다 한 번만
+  if (isPressed('KeyZ')) {
+    box.colorIndex = (box.colorIndex + 1) % BOX_COLORS.length
   }
+
+  // 이번 프레임의 입력을 모두 읽었으므로 "방금 누름"을 비운다. 반드시 update의 마지막에 둔다.
+  endInputFrame()
 }
 
 // render: 상태를 읽어서 그리기만 한다. 상태를 바꾸지 않는다.
@@ -129,8 +145,9 @@ function render(): void {
   drawTestPattern(ctx)
 
   // 그릴 때만 반올림한다. 소수 좌표로 그리면 경계가 반투명하게 번진다.
-  ctx.fillStyle = '#f4f4f4'
+  ctx.fillStyle = BOX_COLORS[box.colorIndex]
   ctx.fillRect(Math.round(box.x), Math.round(box.y), TILE_SIZE, TILE_SIZE)
 }
 
+initInput()
 startLoop(update, render)
