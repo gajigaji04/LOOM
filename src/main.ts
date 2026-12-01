@@ -177,7 +177,7 @@ function render(): void {
   // 맵 위의 물체 (월드 타일 (3, 3) 위치)
   ctx.drawImage(testImage, 3 * TILE_SIZE, 3 * TILE_SIZE)
 
-  drawPlayer(ctx, player)
+  drawPlayer(ctx, player, playerSprite)
 
   const upperDrawn = drawLayer(ctx, map, map.upper, tileset, view)
 
@@ -218,8 +218,9 @@ function describeTile(layer: TileLayer, tileX: number, tileY: number): string {
 
 // 서로 의존하지 않는 로딩은 Promise.all로 동시에 요청한다.
 // 하나라도 실패하면 예외가 나서 루프가 시작되지 않고, 콘솔에 실패한 파일과 이유가 찍힌다.
-const [testImage, { map, tileset }] = await Promise.all([
+const [testImage, playerSprite, { map, tileset }] = await Promise.all([
   loadImage('assets/test.png'),
+  loadImage('assets/player.png'),
   loadMap('field'),
 ])
 

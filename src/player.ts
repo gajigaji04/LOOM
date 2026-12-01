@@ -38,6 +38,8 @@ export interface Player {
   moving: boolean
   /** 바라보는 방향. 나중에 "앞 칸 조사"(Phase 4)에 쓴다. */
   facing: Direction
+  /** 지금까지 시작한 이동 횟수. 걷기 애니메이션에서 왼발/오른발을 번갈아 고르는 데 쓴다. */
+  stepCount: number
 }
 
 export function createPlayer(tileX: number, tileY: number): Player {
@@ -49,6 +51,7 @@ export function createPlayer(tileX: number, tileY: number): Player {
     progress: 0,
     moving: false,
     facing: 'down',
+    stepCount: 0,
   }
 }
 
@@ -116,35 +119,65 @@ export function updatePlayer(
   player.tileY = targetY
   player.moving = true
   player.progress = remaining / MOVE_SECONDS_PER_TILE
+  player.stepCount++
 }
 
+// ---------------------------------------------------------------------------
+// 그리기: 스프라이트 시트와 걷기 애니메이션
+// ---------------------------------------------------------------------------
+
 /**
- * 플레이어를 그린다 (지금은 색깔 사각형 + 바라보는 방향 표시).
- * 스프라이트는 이후 단계에서 바꾼다.
+ * 스프라이트 시트(public/assets/player.png, 48×64)의 배치.
+ *
+ *   열(column) 0: 서 있기   1: 왼발   2: 오른발
+ *   행(row)    0: 아래     1: 왼쪽   2: 오른쪽   3: 위
+ *
+ * 프레임마다 파일을 따로 두지 않고 한 장에 모아두는 이유:
+ * 요청 한 번으로 모든 프레임을 받고, 그릴 때는 "어느 부분을 잘라서 그릴지"만 바꾸면 된다.
  */
-export function drawPlayer(ctx: CanvasRenderingContext2D, player: Player): void {
-  const pos = getPixelPosition(player)
-  const x = Math.round(pos.x)
-  const y = Math.round(pos.y)
+const SPRITE_ROW: Record<Direction, number> = { down: 0, left: 1, right: 2, up: 3 }
+const FRAME_STAND = 0
+const FRAME_STEP_LEFT = 1
+const FRAME_STEP_RIGHT = 2
 
-  ctx.fillStyle = '#f4f4f4'
-  ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE)
-
-  // 바라보는 쪽 가장자리에 짙은 띠 (3px)
-  const band = 3
-  ctx.fillStyle = '#333c57'
-  switch (player.facing) {
-    case 'up':
-      ctx.fillRect(x, y, TILE_SIZE, band)
-      break
-    case 'down':
-      ctx.fillRect(x, y + TILE_SIZE - band, TILE_SIZE, band)
-      break
-    case 'left':
-      ctx.fillRect(x, y, band, TILE_SIZE)
-      break
-    case 'right':
-      ctx.fillRect(x + TILE_SIZE - band, y, band, TILE_SIZE)
-      break
+/**
+ * 지금 보여줄 프레임(열)을 고른다.
+ *
+ * 애니메이션을 별도의 타이머로 돌리지 않고 "이동 상태"에서 바로 계산한다.
+ *  - 멈춤: 서 있기
+ *  - 한 칸 이동의 앞쪽 절반: 발을 내딛은 프레임 (칸마다 왼발/오른발 번갈아)
+ *  - 뒤쪽 절반: 서 있기
+ * 그래서 계속 걸으면 왼발 → 서기 → 오른발 → 서기 순서가 되고,
+ * 걸음과 애니메이션이 절대 어긋나지 않으며, 멈추면 항상 서 있는 자세로 끝난다.
+ */
+function getFrameColumn(player: Player): number {
+  if (!player.moving || player.progress >= 0.5) {
+    return FRAME_STAND
   }
+  return player.stepCount % 2 === 1 ? FRAME_STEP_LEFT : FRAME_STEP_RIGHT
+}
+
+export function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  player: Player,
+  spriteSheet: HTMLImageElement,
+): void {
+  const pos = getPixelPosition(player)
+
+  const sourceX = getFrameColumn(player) * TILE_SIZE
+  const sourceY = SPRITE_ROW[player.facing] * TILE_SIZE
+
+  // drawImage의 9개 인자 형태: (이미지, 잘라낼 x, y, 너비, 높이, 그릴 x, y, 너비, 높이)
+  // 시트에서 16×16 한 칸을 잘라서 플레이어 위치에 그린다.
+  ctx.drawImage(
+    spriteSheet,
+    sourceX,
+    sourceY,
+    TILE_SIZE,
+    TILE_SIZE,
+    Math.round(pos.x),
+    Math.round(pos.y),
+    TILE_SIZE,
+    TILE_SIZE,
+  )
 }
