@@ -12,11 +12,16 @@ import { SCREEN_HEIGHT, SCREEN_WIDTH, TILE_SIZE } from './constants.ts'
 // 타입
 // ---------------------------------------------------------------------------
 
-/** 타일 한 종류의 정의. 지금은 색만 있고, Phase 3에서 통행 가능 여부, 이후 이미지 영역이 추가된다. */
+/** 타일 한 종류의 정의. 이후 이미지 영역이 추가된다. */
 export interface TileDef {
   id: number
   name: string
   color: string
+  /**
+   * 이 타일 위로 걸어갈 수 있는가. lower 레이어의 타일만 의미가 있다.
+   * upper 레이어(잎, 아치)는 "머리 위"에 있으므로 통행 판정에 쓰지 않는다.
+   */
+  passable: boolean
 }
 
 export interface Tileset {
@@ -76,6 +81,28 @@ export function getTileId(map: TileMap, layer: TileLayer, tileX: number, tileY: 
     return 0
   }
   return layer[tileY * map.width + tileX]
+}
+
+/**
+ * (x, y) 칸을 걸어서 지나갈 수 있는가. 타일 충돌 판정의 전부다.
+ *
+ * - 맵 밖: 불가
+ * - lower 레이어가 빈 칸(0): 불가 (밟을 땅이 없다)
+ * - lower 타일의 passable 값을 따른다
+ * - upper 레이어는 보지 않는다
+ *
+ * 칸 단위 이동에서는 충돌 판정이 "이동하기 전에 목표 칸을 한 번 묻는 것"으로 끝난다.
+ * 픽셀 단위 이동처럼 겹친 뒤에 밀어내는 계산(충돌 해소)이 필요 없다.
+ */
+export function isPassable(map: TileMap, tileset: Tileset, tileX: number, tileY: number): boolean {
+  if (tileX < 0 || tileY < 0 || tileX >= map.width || tileY >= map.height) {
+    return false
+  }
+  const id = getTileId(map, map.lower, tileX, tileY)
+  if (id === 0) {
+    return false
+  }
+  return tileset.tiles.get(id)?.passable ?? false
 }
 
 /** 맵 전체의 픽셀 크기 (월드 크기) */
@@ -155,6 +182,12 @@ function readString(obj: JsonObject, key: string, source: string): string {
   return value
 }
 
+function readBoolean(obj: JsonObject, key: string, source: string): boolean {
+  const value = obj[key]
+  if (typeof value !== 'boolean') fail(source, `"${key}"는 true 또는 false여야 합니다`)
+  return value
+}
+
 function readPositiveInt(obj: JsonObject, key: string, source: string): number {
   const value = obj[key]
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
@@ -182,6 +215,9 @@ export function parseTileset(raw: unknown, source: string): Tileset {
       id,
       name: readString(rawTile, 'name', where),
       color: readString(rawTile, 'color', where),
+      // 기본값(true)을 두지 않고 필수로 받는다.
+      // 기본값이 있으면 벽 타일에 passable을 빠뜨렸을 때 "벽을 뚫고 지나가는" 버그가 조용히 생긴다.
+      passable: readBoolean(rawTile, 'passable', where),
     })
   })
 
