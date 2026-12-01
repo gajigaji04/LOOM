@@ -4,9 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>LOOM</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+
+      #screen {
+        /* 위치와 크기는 main.ts가 정수 배율에 맞춰 계산해서 넣는다 */
+        position: absolute;
+        display: block;
+        /* 확대할 때 픽셀을 보간하지 않고 그대로 키운다 */
+        image-rendering: pixelated;
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <!-- width/height 속성 = 그림을 그리는 해상도. 화면에 보이는 크기(CSS)와는 별개 -->
+    <canvas id="screen" width="320" height="240"></canvas>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
