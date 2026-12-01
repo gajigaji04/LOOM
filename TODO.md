@@ -31,6 +31,7 @@
 ### 분리 설계 (Phase 9 준비)
 
 **확정:** 이 폴더(LOOM)는 엔진 개발용으로 남는다. 게임은 다른 폴더에서 엔진을 받아 만든다.
+**확정:** 엔진 이름은 **LOOM**(레포·폴더 이름 그대로), 패키지 이름은 **`loom-engine`**(게임 쪽 `import { startEngine } from 'loom-engine'`). 화면의 타이틀은 게임 이름(`system.json` `"title"`)이 되고 엔진 이름은 README에만 남는다. npm에 올리게 되면 그때 스코프 이름(`@아이디/loom`)을 검토한다.
 
 **지금 엔진에 섞여 있는 게임 쪽 정보**
 | 섞인 곳 | 분리 후 |
@@ -49,13 +50,13 @@
 3. 지금 데이터(들판·정원): **A. 엔진 레포에 데모 게임으로 남김**(엔진 검증·기존 e2e용) / B. 전부 게임 폴더로. 추천 A.
 4. 엔진 API: **A. 최소** `startEngine({ canvas, debugElement })` + 경로 규약 + `system.json`(`gameId`, `title`, `player.sprite`) / B. 설정 객체로 경로·키 전부. 추천 A.
 5. 배포 형태: **A. `.ts` 그대로**(게임 쪽 Vite가 변환) / B. 라이브러리 빌드(`.js` + `.d.ts`). 추천 A. 확인할 것: 링크된 폴더가 프로젝트 밖이라 Vite `server.fs.allow`, 게임 쪽 tsconfig(`allowImportingTsExtensions` 등).
-- 그 밖에 정할 것: 게임 폴더 위치·이름(예: `C:\HP_laptop\` 아래 LOOM 옆), 게임 레포 따로 둘지, 엔진 패키지 이름(지금 `package.json` name은 `loom`, 예: `loom-engine`).
+- 그 밖에 정할 것: 게임 폴더 위치·이름(예: `C:\HP_laptop\` 아래 LOOM 옆), 게임 레포 따로 둘지.
 
 **작업 목록 (추천안 기준)**
 - [ ] `main.ts` → `engine.ts`(`startEngine`) + 데모용 `main.ts`
 - [ ] `system.json` `gameId`·`title`·`player.sprite` 추가와 검증, 저장 키에 `gameId`
 - [ ] 폰트를 엔진 에셋으로 (`new URL`)
-- [ ] `package.json` `name`·`exports`
+- [ ] `package.json` `name`을 `loom-engine`으로, `exports`
 - [ ] 검증: 데모가 그대로 동작(기존 Node·e2e), 빈 게임 폴더에서 `file:` 링크로 엔진이 뜨는지, 두 게임의 세이브가 섞이지 않는지
 
 **견적:** 엔진 변경 약 +150~250줄, 게임 폴더 뼈대 약 50줄. 위험: 링크된 `.ts` 패키지의 Vite·tsc 설정, 폰트 경로 전환.
